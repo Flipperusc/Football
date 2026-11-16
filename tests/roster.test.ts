@@ -259,7 +259,7 @@ describe("roster parsing", () => {
     process.env.DEEPSEEK_API_KEY = "test-key";
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     const imageDataUrl = "data:image/png;base64,iVBORw0KGgo=";
-    const ocrText = `红\nGK ${rosterNames.RED[0]}\n${rosterNames.RED[1]}`;
+    const ocrText = `红\nGK\n${rosterNames.RED[0]}\n${rosterNames.RED[1]}`;
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(

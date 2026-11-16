@@ -241,17 +241,23 @@ function localRows(input: RosterParseInput): AiRosterRow[] {
   const rows: AiRosterRow[] = [];
   let currentTeam: AiRosterRow["teamColor"] = input.matchType === "EXTERNAL" ? "EXTERNAL" : "RED";
 
+  let pendingGoalkeeper = false;
   for (const rawLine of input.rawText.split(/\r?\n/)) {
     let line = rawLine.trim();
     if (!line) continue;
 
     const teamPrefix = input.matchType === "INTERNAL" ? consumeTeamPrefix(line) : null;
     if (teamPrefix) {
+      pendingGoalkeeper = false;
       currentTeam = teamPrefix.teamColor;
       line = teamPrefix.rest.trim();
       if (!line) continue;
     }
 
+    if (/^(?:GK|门将|守门员)\s*[:：]?$/i.test(line)) {
+      pendingGoalkeeper = true;
+      continue;
+    }
     if (!chineseOnly(line)) continue;
 
     const roleInfo = roleAndRest(line);
@@ -259,10 +265,11 @@ function localRows(input: RosterParseInput): AiRosterRow[] {
     for (const rawName of names) {
       rows.push({
         teamColor: currentTeam,
-        role: roleInfo.role,
+        role: pendingGoalkeeper ? "GOALKEEPER" : roleInfo.role,
         rawName
       });
     }
+    pendingGoalkeeper = false;
   }
 
   return rows;
@@ -399,6 +406,7 @@ function buildRosterImagePrompt(players: ParserPlayer[]) {
     "Return exactly this shape: {\"rawText\":\"normalized OCR text\",\"assignments\":[{\"teamColor\":\"RED|BLUE|WHITE\",\"role\":\"PLAYER|GOALKEEPER\",\"rawName\":\"Chinese name from image\"}]}",
     "rawText must be editable normalized roster text ordered as red team, blue team, then white team, with a team heading and one visible name per line.",
     "Preserve an explicitly visible GK, 门将, or 守门员 label in rawText on the same line as its player, normalized as 'GK 姓名'. Never add a goalkeeper label that is not visible in the image.",
+    "A GK, 门将, or 守门员 label may be outside the table at the left edge and apply to the entire aligned row across team columns. This is explicit goalkeeper evidence for EVERY name in that row, not just the nearest name. Preserve each name under its own column team and write GK 姓名 for each in rawText. For example, columns 红/白/蓝 with a shared GK row 小王/万新/陶陶 mean RED 小王, WHITE 万新, BLUE 陶陶 are all GOALKEEPER. Numeric rows above that row are not players or role markers.",
     "Ignore scores, dates, times, jersey numbers, chat messages, watermarks, and other non-roster content. Never treat a number as a player.",
     "Only include a person if the name is visibly present in the image. Do not invent or move a player between teams.",
     "Use the known player names and aliases only to correct visually plausible OCR characters; never use them to add a player who is not visible.",
