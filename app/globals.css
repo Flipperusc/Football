@@ -438,6 +438,10 @@ a {
   background: #ffffff;
 }
 
+.match-share-table .share-team-green {
+  background: #16a34a;
+}
+
 .match-share-table .share-goal-highlight {
   background: #f4b183;
 }
@@ -813,6 +817,15 @@ a {
 
 .public-team-result.public-team-white {
   background: #ffffff;
+}
+
+.public-team-result.public-team-green {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.public-team-results.is-four-team {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .public-external-summary {
@@ -2411,6 +2424,20 @@ a {
 .public-share-page .match-share-table .share-team-white {
   color: #264b79;
   background: #ffffff;
+}
+
+.public-share-page .match-share-table .share-team-green {
+  color: #ffffff;
+  background: #16a34a;
+}
+
+.public-share-page .share-card.is-four-team {
+  width: 1200px;
+  min-width: 1200px;
+}
+
+.public-share-page .share-card.is-four-team .match-share-table {
+  font-size: 12px;
 }
 
 .public-share-page .match-share-table .share-goal-highlight {

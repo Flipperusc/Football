@@ -6,6 +6,16 @@ const previousDeepSeekKey = process.env.DEEPSEEK_API_KEY;
 const previousDeepSeekMaxTokens = process.env.DEEPSEEK_MAX_TOKENS;
 
 const rosterNames = {
+  GREEN: [
+    "\u5c0f\u7eff\u4e00",
+    "\u5c0f\u7eff\u4e8c",
+    "\u5c0f\u7eff\u4e09",
+    "\u5c0f\u7eff\u56db",
+    "\u5c0f\u7eff\u4e94",
+    "\u5c0f\u7eff\u516d",
+    "\u5c0f\u7eff\u4e03",
+    "\u5c0f\u7eff\u516b"
+  ],
   RED: [
     "\u679c\u4e4b\u6797",
     "\u6b27\u5df4",
@@ -140,6 +150,41 @@ describe("roster parsing", () => {
       "PLAYER",
       "GOALKEEPER"
     ]);
+  });
+
+  it("recognizes all four teams and marks each team's last player as goalkeeper", async () => {
+    const rawText = [
+      "红", ...rosterNames.RED,
+      "绿", ...rosterNames.GREEN,
+      "蓝", ...rosterNames.BLUE,
+      "白", ...rosterNames.WHITE
+    ].join("\n");
+
+    const result = await parseRosterWithAi({
+      rawText,
+      matchType: "INTERNAL",
+      internalFormat: "FOUR_TEAM",
+      players: buildPlayers()
+    });
+
+    expect(result.parsed.assignments).toHaveLength(32);
+    expect(namesForTeam(result.parsed.assignments, "GREEN")).toEqual(rosterNames.GREEN);
+    expect(rolesForTeam(result.parsed.assignments, "GREEN")).toEqual([
+      "PLAYER", "PLAYER", "PLAYER", "PLAYER", "PLAYER", "PLAYER", "PLAYER", "GOALKEEPER"
+    ]);
+  });
+
+  it("rejects green-team rows when the active format is three-team", async () => {
+    const result = await parseRosterWithAi({
+      rawText: `红\n${rosterNames.RED[0]}\n绿\n${rosterNames.GREEN[0]}`,
+      matchType: "INTERNAL",
+      internalFormat: "THREE_TEAM",
+      players: buildPlayers()
+    });
+
+    expect(result.parsed.assignments).toHaveLength(1);
+    expect(result.parsed.assignments[0].teamColor).toBe("RED");
+    expect(result.parsed.uncertainItems[0].reason).toContain("不属于当前队内赛制");
   });
 
   it("keeps a matched player in only one internal team and flags conflicting OCR", async () => {

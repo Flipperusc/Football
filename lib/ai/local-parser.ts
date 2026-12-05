@@ -1,6 +1,7 @@
 import type { TrialParticipant } from "@/lib/match-events";
 import type { ParseResult, ParsedGoalEvent } from "./schemas";
 import type { InternalTeam } from "@/lib/match-events";
+import { getInternalSchedule, type InternalFormat } from "@/lib/internal-match";
 import { isOwnGoalText, parseEventAttribution } from "./event-attribution";
 
 export type ParserPlayer = {
@@ -11,25 +12,17 @@ export type ParserPlayer = {
 };
 
 export type ParserAssignment = {
-  teamColor: "RED" | "BLUE" | "WHITE" | "EXTERNAL";
+  teamColor: "RED" | "GREEN" | "BLUE" | "WHITE" | "EXTERNAL";
   playerId: string;
 };
 
 const colorMap = {
   RED: "red",
+  GREEN: "green",
   BLUE: "blue",
   WHITE: "white",
   EXTERNAL: "external"
 } as const;
-
-const schedule = [
-  ["white", "blue"],
-  ["white", "red"],
-  ["red", "blue"],
-  ["white", "blue"],
-  ["white", "red"],
-  ["red", "blue"]
-] as const;
 
 const chineseNumbers: Record<string, number> = {
   一: 1,
@@ -166,15 +159,22 @@ function parseSectionNo(line: string, fallback: number) {
   return fallback;
 }
 
-function parseTeams(line: string, sectionNo: number) {
+function parseTeams(line: string, sectionNo: number, format: InternalFormat): [InternalTeam, InternalTeam] {
   const compact = normalizeName(line);
-  if (compact.includes("白蓝")) return ["white", "blue"] as const;
-  if (compact.includes("蓝白")) return ["blue", "white"] as const;
-  if (compact.includes("白红")) return ["white", "red"] as const;
-  if (compact.includes("红白")) return ["red", "white"] as const;
-  if (compact.includes("红蓝")) return ["red", "blue"] as const;
-  if (compact.includes("蓝红")) return ["blue", "red"] as const;
-  return schedule[sectionNo - 1] ?? schedule[0];
+  const scoreIndex = compact.search(/\d/);
+  const matchupPrefix = scoreIndex >= 0 ? compact.slice(0, scoreIndex) : compact;
+  const colorByText: Record<string, InternalTeam> = {
+    红: "red",
+    绿: "green",
+    蓝: "blue",
+    白: "white"
+  };
+  const teams = Array.from(matchupPrefix.matchAll(/[红绿蓝白]队?/g))
+    .map((match) => colorByText[match[0][0]])
+    .filter((team): team is InternalTeam => Boolean(team));
+  if (teams.length >= 2 && teams[0] !== teams[1]) return [teams[0], teams[1]];
+  const schedule = getInternalSchedule(format);
+  return [...(schedule[sectionNo - 1] ?? schedule[0])];
 }
 
 function parseExplicitScore(line: string) {
@@ -208,7 +208,7 @@ function parseGoalEvents(
     if (boundary >= 0) {
       const position = after + boundary;
       // Keep a beneficiary clause, but never absorb the following player's event.
-      const beneficiary = line.slice(position).match(/^[，,；;]\s*[红蓝白]队?(?:得分|获益|受益)/);
+      const beneficiary = line.slice(position).match(/^[，,；;]\s*[红绿蓝白]队?(?:得分|获益|受益)/);
       end = Math.min(end, position + (beneficiary?.[0].length ?? 0));
     }
     const actions = [...line.slice(start, end).matchAll(/进球|(?:自摆)?乌龙(?:球)?/g)];
@@ -378,6 +378,7 @@ function parseAwards(line: string, players: ParserPlayer[]) {
 export function localParseMatch(input: {
   rawText: string;
   matchType: "INTERNAL" | "EXTERNAL";
+  internalFormat?: InternalFormat;
   players: ParserPlayer[];
   teamAssignments: ParserAssignment[];
   trialPlayers?: TrialParticipant[];
@@ -388,7 +389,7 @@ export function localParseMatch(input: {
     // Extract only explicit event clauses, not arbitrary narrative text.
     for (const clause of input.rawText.split(/[，,；;。\n]|(?<=进球)/)) {
       const text = clause.trim().replace(/^第[一二三四五六七八九十\d]+节[\s\S]*?\d+\s*[:：]\s*\d+\s*/, "");
-      const match = text.match(/^([\p{Script=Han}A-Za-z0-9·]+?)(?:助攻([\p{Script=Han}A-Za-z0-9·]+?))?(?:(?:替|为|代表)[红蓝白]队)?(?:进球|自摆乌龙|乌龙球?)/u);
+      const match = text.match(/^([\p{Script=Han}A-Za-z0-9·]+?)(?:助攻([\p{Script=Han}A-Za-z0-9·]+?))?(?:(?:替|为|代表)[红绿蓝白]队)?(?:进球|自摆乌龙|乌龙球?)/u);
       if (!match) continue;
       for (const rawName of [match[1], match[2]]) {
         const name = rawName?.replace(/(?:临时)?代打$/, "");
@@ -430,7 +431,7 @@ export function localParseMatch(input: {
     .filter((line) => /第\s*([一二三四五六\d]+)\s*节/.test(line))
     .map((line, index) => {
       const sectionNo = parseSectionNo(line, index + 1);
-      const [teamA, teamB] = parseTeams(line, sectionNo);
+      const [teamA, teamB] = parseTeams(line, sectionNo, input.internalFormat ?? "THREE_TEAM");
       const { events, uncertainItems: lineUncertain } = parseGoalEvents(
         line,
         eventPlayers,
@@ -455,6 +456,7 @@ export function localParseMatch(input: {
 
   return {
     matchType: "internal",
+    format: input.internalFormat ?? "THREE_TEAM",
     games,
     awards,
     bonusPoints,

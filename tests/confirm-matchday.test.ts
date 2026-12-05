@@ -166,6 +166,84 @@ describe("confirmMatchDay identity preflight", () => {
     });
   });
 
+  it("writes four-team manual rankings with 4/3/2/1 base points", async () => {
+    const teamResultCreate = vi.fn().mockResolvedValue({ id: "result-1" });
+    const playerPointCreate = vi.fn().mockResolvedValue({ id: "point-1" });
+    const tx = {
+      matchDay: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "match-1",
+          rawText: "",
+          type: "INTERNAL",
+          internalFormat: "FOUR_TEAM",
+          assignments: [
+            { matchDayId: "match-1", playerId: "red-1", teamColor: "RED" },
+            { matchDayId: "match-1", playerId: "green-1", teamColor: "GREEN" },
+            { matchDayId: "match-1", playerId: "blue-1", teamColor: "BLUE" },
+            { matchDayId: "match-1", playerId: "white-1", teamColor: "WHITE" }
+          ],
+          trialPlayers: []
+        }),
+        update: vi.fn().mockResolvedValue({ id: "match-1" })
+      },
+      goalEvent: { deleteMany: vi.fn(), create: vi.fn() },
+      playerMatchdayPoint: { deleteMany: vi.fn(), createMany: playerPointCreate },
+      teamMatchdayResult: { deleteMany: vi.fn(), createMany: teamResultCreate },
+      award: { deleteMany: vi.fn(), create: vi.fn() },
+      internalGame: {
+        deleteMany: vi.fn(),
+        create: vi.fn(({ data }) => Promise.resolve({ id: `game-${data.sectionNo}`, sectionNo: data.sectionNo }))
+      },
+      matchParseResult: { create: vi.fn() }
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: typeof tx) => Promise<unknown>) => callback(tx))
+    } as unknown as PrismaClient;
+
+    await confirmMatchDay(prisma, {
+      matchDayId: "match-1",
+      parsedJson: {
+        matchType: "internal",
+        format: "FOUR_TEAM",
+        games: [
+          { sectionNo: 1, teamA: "red", teamB: "green", scoreA: 0, scoreB: 0, events: [], rawText: "" },
+          { sectionNo: 2, teamA: "red", teamB: "blue", scoreA: 0, scoreB: 0, events: [], rawText: "" },
+          { sectionNo: 3, teamA: "red", teamB: "white", scoreA: 0, scoreB: 0, events: [], rawText: "" },
+          { sectionNo: 4, teamA: "green", teamB: "blue", scoreA: 0, scoreB: 0, events: [], rawText: "" },
+          { sectionNo: 5, teamA: "green", teamB: "white", scoreA: 0, scoreB: 0, events: [], rawText: "" },
+          { sectionNo: 6, teamA: "blue", teamB: "white", scoreA: 0, scoreB: 0, events: [], rawText: "" }
+        ],
+        awards: [],
+        bonusPoints: [],
+        uncertainItems: []
+      },
+      manualTeamRanks: [
+        { teamColor: "WHITE", rank: 1 },
+        { teamColor: "BLUE", rank: 2 },
+        { teamColor: "GREEN", rank: 3 },
+        { teamColor: "RED", rank: 4 }
+      ]
+    });
+
+    expect(teamResultCreate).toHaveBeenCalledWith({
+      data: expect.arrayContaining([
+        expect.objectContaining({ teamColor: "WHITE", rank: 1, seasonPointsAwarded: 4 }),
+        expect.objectContaining({ teamColor: "BLUE", rank: 2, seasonPointsAwarded: 3 }),
+        expect.objectContaining({ teamColor: "GREEN", rank: 3, seasonPointsAwarded: 2 }),
+        expect.objectContaining({ teamColor: "RED", rank: 4, seasonPointsAwarded: 1 })
+      ])
+    });
+    expect(playerPointCreate).toHaveBeenCalledWith({
+      data: expect.arrayContaining([
+        expect.objectContaining({ playerId: "red-1", basePoints: 1, totalPoints: 1 }),
+        expect.objectContaining({ playerId: "green-1", basePoints: 2, totalPoints: 2 }),
+        expect.objectContaining({ playerId: "blue-1", basePoints: 3, totalPoints: 3 }),
+        expect.objectContaining({ playerId: "white-1", basePoints: 4, totalPoints: 4 })
+      ]),
+      skipDuplicates: true
+    });
+  });
+
   it("rejects a cross-team assist before deleting confirmed data", async () => {
     const formalDeletes = {
       goalEvent: vi.fn(),

@@ -1,8 +1,8 @@
 import type { InternalTeam } from "@/lib/match-events";
 
-const colors: Record<string, InternalTeam> = { 红: "red", 蓝: "blue", 白: "white" };
+const colors: Record<string, InternalTeam> = { 红: "red", 绿: "green", 蓝: "blue", 白: "white" };
 export const isOwnGoalText = (text: string) => /乌龙|own\s*goal/i.test(text);
-export const isGuestText = (text: string) => /代打|客串|临时替|(?:替|为|代表|代)[红蓝白]队/.test(text);
+export const isGuestText = (text: string) => /代打|客串|临时替|(?:替|为|代表|代)[红绿蓝白]队/.test(text);
 
 /** Text is an event-sized fragment, never the whole section with other players' goals. */
 export function parseEventAttribution(input: {
@@ -16,8 +16,8 @@ export function parseEventAttribution(input: {
 }) {
   const { rawText, ownGoal, teamA, teamB } = input;
   const guest = input.guestHint || isGuestText(rawText);
-  const beneficiary = rawText.match(/([红蓝白])队?(?:得分|获益|受益)/)?.[1];
-  const represented = rawText.match(/(?:替|为|代表|代打|代)([红蓝白])队/)?.[1];
+  const beneficiary = rawText.match(/([红绿蓝白])队?(?:得分|获益|受益)/)?.[1];
+  const represented = rawText.match(/(?:替|为|代表|代打|代)([红绿蓝白])队/)?.[1];
   const representedTeam = represented ? colors[represented] : undefined;
   let team: string | undefined;
   if (ownGoal || guest || beneficiary) {

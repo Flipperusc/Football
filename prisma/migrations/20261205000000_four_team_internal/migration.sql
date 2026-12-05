@@ -1,0 +1,6 @@
+CREATE TYPE "InternalFormat" AS ENUM ('THREE_TEAM', 'FOUR_TEAM');
+
+ALTER TYPE "TeamColor" ADD VALUE IF NOT EXISTS 'GREEN' AFTER 'RED';
+
+ALTER TABLE "MatchDay"
+  ADD COLUMN "internalFormat" "InternalFormat" NOT NULL DEFAULT 'THREE_TEAM';

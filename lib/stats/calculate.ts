@@ -12,13 +12,11 @@ import type {
   TeamResult
 } from "./types";
 import { isBestDefenderAwardName } from "./awards";
-
-const internalTeams: TeamColor[] = ["RED", "BLUE", "WHITE"];
-const seasonPointsByRank: Record<number, number> = {
-  1: 3,
-  2: 2,
-  3: 1
-};
+import {
+  getInternalPointsByRank,
+  getInternalTeams,
+  type InternalFormat
+} from "@/lib/internal-match";
 
 function emptyTeamResult(teamColor: TeamColor): TeamResult {
   return {
@@ -78,9 +76,12 @@ function compareTeams(games: InternalGameInput[], a: TeamResult, b: TeamResult) 
   return 0;
 }
 
-export function calculateTeamResults(games: InternalGameInput[]): TeamResult[] {
+export function calculateTeamResults(
+  games: InternalGameInput[],
+  format: InternalFormat = "THREE_TEAM"
+): TeamResult[] {
   const results = new Map<TeamColor, TeamResult>(
-    internalTeams.map((team) => [team, emptyTeamResult(team)])
+    getInternalTeams(format).map((team) => [team, emptyTeamResult(team)])
   );
 
   for (const game of games) {
@@ -104,7 +105,7 @@ export function calculateTeamResults(games: InternalGameInput[]): TeamResult[] {
 
   sorted.forEach((result, index) => {
     result.rank = index + 1;
-    result.seasonPointsAwarded = seasonPointsByRank[index + 1] ?? 0;
+    result.seasonPointsAwarded = getInternalPointsByRank(format, index + 1);
   });
 
   for (let index = 0; index < sorted.length - 1; index += 1) {

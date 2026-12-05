@@ -1,4 +1,4 @@
-export type TeamColor = "RED" | "BLUE" | "WHITE" | "EXTERNAL";
+export type TeamColor = "RED" | "GREEN" | "BLUE" | "WHITE" | "EXTERNAL";
 export type MatchType = "INTERNAL" | "EXTERNAL";
 
 export type PlayerInput = {

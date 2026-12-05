@@ -45,6 +45,10 @@ export async function POST(request: Request) {
   }
 
   const file = formData.get("file");
+  const internalFormat = formData.get("internalFormat");
+  if (internalFormat !== null && internalFormat !== "THREE_TEAM" && internalFormat !== "FOUR_TEAM") {
+    return badRequest("队内赛制不正确");
+  }
   if (!(file instanceof File)) return badRequest("请选择分队图片");
   if (file.size === 0) return badRequest("分队图片不能为空");
   if (file.size > MAX_ROSTER_IMAGE_BYTES) {
@@ -65,6 +69,7 @@ export async function POST(request: Request) {
     const imageDataUrl = `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
     const result = await parseRosterImageWithAi({
       imageDataUrl,
+      internalFormat: internalFormat === "FOUR_TEAM" ? "FOUR_TEAM" : "THREE_TEAM",
       players: players.map((player) => ({
         id: player.id,
         name: player.name,

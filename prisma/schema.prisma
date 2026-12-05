@@ -29,6 +29,11 @@ enum MatchType {
   EXTERNAL
 }
 
+enum InternalFormat {
+  THREE_TEAM
+  FOUR_TEAM
+}
+
 enum GoalKind {
   NORMAL
   OWN_GOAL
@@ -43,6 +48,7 @@ enum ParseStatus {
 
 enum TeamColor {
   RED
+  GREEN
   BLUE
   WHITE
   EXTERNAL
@@ -122,6 +128,7 @@ model MatchDay {
   season         Season                @relation(fields: [seasonId], references: [id], onDelete: Cascade)
   date           DateTime
   type           MatchType
+  internalFormat InternalFormat @default(THREE_TEAM)
   rawText        String?
   participantCorrections Json?
   draftAssignments Json?

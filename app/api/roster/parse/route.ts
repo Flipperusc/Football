@@ -15,6 +15,7 @@ export async function POST(request: Request) {
     const parsed = await parseRosterWithAi({
       rawText: body.rawText,
       matchType: body.matchType,
+      internalFormat: body.internalFormat,
       players: players.map((player) => ({
         id: player.id,
         name: player.name,

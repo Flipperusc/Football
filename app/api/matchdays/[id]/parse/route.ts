@@ -8,6 +8,7 @@ import { parseMatchWithAi } from "@/lib/ai/deepseek";
 import { prisma } from "@/lib/prisma";
 import { apiErrorResponse } from "@/lib/server/api-error";
 import { parseRequestSchema, teamAssignmentInputSchema, trialPlayersInputSchema, participantCorrectionsSchema } from "@/lib/validations";
+import { normalizeInternalFormat } from "@/lib/internal-match";
 
 type MatchType = "INTERNAL" | "EXTERNAL";
 
@@ -95,6 +96,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
       select: {
         id: true,
         type: true,
+        internalFormat: true,
         updatedAt: true,
         confirmedAt: true,
         participantCorrections: true,
@@ -121,6 +123,14 @@ export async function POST(request: Request, { params }: { params: { id: string 
       409
     );
   }
+  const internalFormat = normalizeInternalFormat(matchDay.internalFormat);
+  if (body.matchType === "INTERNAL" && body.internalFormat && body.internalFormat !== internalFormat) {
+    return matchStateResponse(
+      "队内赛制与解析请求不一致，请返回录入页面检查。",
+      "INTERNAL_FORMAT_MISMATCH",
+      409
+    );
+  }
 
   const effectiveTrials = Array.isArray(matchDay.draftTrialPlayers) ? trialPlayersInputSchema.parse(matchDay.draftTrialPlayers) : matchDay.trialPlayers ?? [];
   const effectiveAssignments = Array.isArray(matchDay.draftAssignments) ? teamAssignmentInputSchema.array().parse(matchDay.draftAssignments) : matchDay.assignments;
@@ -140,6 +150,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
     parsed = await parseMatchWithAi({
       rawText: body.rawText,
       matchType: body.matchType,
+      internalFormat,
       players: recognition.players,
       trialPlayers: recognition.trials,
       teamAssignments: effectiveAssignments

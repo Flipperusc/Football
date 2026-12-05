@@ -29,7 +29,8 @@ import { POST } from "@/app/api/matchdays/[id]/parse/route";
 
 function parseRequest(
   matchType: "INTERNAL" | "EXTERNAL" = "INTERNAL",
-  teamAssignments: { playerId: string; teamColor: "RED" | "BLUE" | "WHITE" | "EXTERNAL" }[] = []
+  teamAssignments: { playerId: string; teamColor: "RED" | "GREEN" | "BLUE" | "WHITE" | "EXTERNAL" }[] = [],
+  internalFormat?: "THREE_TEAM" | "FOUR_TEAM"
 ) {
   return new Request("http://localhost/api/matchdays/m1/parse", {
     method: "POST",
@@ -37,6 +38,7 @@ function parseRequest(
     body: JSON.stringify({
       rawText: "第一节白蓝1:0",
       matchType,
+      internalFormat,
       teamAssignments
     })
   });
@@ -95,6 +97,28 @@ describe("match parse route consistency", () => {
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({ code: "MATCH_TYPE_MISMATCH" });
     expect(mocks.parseMatchWithAi).not.toHaveBeenCalled();
+  });
+
+  it("rejects a four-team parse request for a three-team match before calling AI", async () => {
+    const response = await POST(parseRequest("INTERNAL", [], "FOUR_TEAM"), { params: { id: "m1" } });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: "INTERNAL_FORMAT_MISMATCH" });
+    expect(mocks.parseMatchWithAi).not.toHaveBeenCalled();
+  });
+
+  it("passes the persisted four-team format to the parser", async () => {
+    mocks.db.matchDay.findUnique.mockResolvedValue({
+      id: "m1",
+      type: "INTERNAL",
+      internalFormat: "FOUR_TEAM",
+      assignments: [{ playerId: "p1", teamColor: "GREEN", role: "PLAYER", isCaptain: false }]
+    });
+
+    const response = await POST(parseRequest("INTERNAL", [], "FOUR_TEAM"), { params: { id: "m1" } });
+
+    expect(response.status).toBe(200);
+    expect(mocks.parseMatchWithAi).toHaveBeenCalledWith(expect.objectContaining({ internalFormat: "FOUR_TEAM" }));
   });
 
   it("uses persisted roster assignments instead of request-provided teams", async () => {

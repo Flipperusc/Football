@@ -60,6 +60,7 @@ export async function GET(request: Request) {
         id: matchDay.id,
         date: matchDay.date,
         type: matchDay.type,
+        internalFormat: matchDay.internalFormat,
         confirmedAt: matchDay.confirmedAt,
         goalCount: matchDay.goalEvents.reduce((sum, event) => sum + event.count, 0),
         playerCount: matchDay.assignments.length,

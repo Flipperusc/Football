@@ -26,8 +26,19 @@ import { MatchEventConfirmationModal } from "@/components/MatchEventConfirmation
 import { TrialPlayersPanel } from "@/components/TrialPlayersPanel";
 import { assignAutomaticTrials } from "@/lib/ai/automatic-trials";
 import { resolveTrialReferences, type TrialDraft } from "@/lib/trial-players";
+import {
+  aiInternalTeamLabels,
+  getInternalEntryPath,
+  getInternalTeams,
+  internalTeamLabels as internalTeamLabelsByDb,
+  isInternalTeamColor,
+  normalizeInternalFormat,
+  type AiInternalTeam,
+  type InternalFormat,
+  type InternalTeamColor
+} from "@/lib/internal-match";
 
-type AiTeamColor = "red" | "blue" | "white" | "external";
+type AiTeamColor = AiInternalTeam | "external";
 
 type PlayerRef = {
   rawName: string;
@@ -84,6 +95,7 @@ type AwardRow = {
 
 type ParsedMatch = {
   matchType: "internal" | "external";
+  format?: InternalFormat;
   games?: ParsedGame[];
   events?: ParsedEvent[];
   awards?: ParsedAward[];
@@ -104,8 +116,6 @@ type AliasDraft = {
   aliasType: "MANUAL" | "NICKNAME" | "TYPO" | "SHORT_NAME";
 };
 
-type InternalTeamColor = "RED" | "BLUE" | "WHITE";
-
 type TeamRankingPreview = {
   teamColor: InternalTeamColor;
   matchPoints: number;
@@ -118,25 +128,19 @@ type ManualTeamRank = {
   rank: number;
 };
 
-const teamOptions = [
-  { label: "红队", value: "red" },
-  { label: "蓝队", value: "blue" },
-  { label: "白队", value: "white" },
-  { label: "队外", value: "external" }
-];
-
 const teamLabels: Record<AiTeamColor, string> = {
-  red: "红队",
-  blue: "蓝队",
-  white: "白队",
+  ...aiInternalTeamLabels,
   external: "队外"
 };
 
-const internalTeamLabels: Record<InternalTeamColor, string> = {
-  RED: "红队",
-  BLUE: "蓝队",
-  WHITE: "白队"
-};
+const internalTeamLabels = internalTeamLabelsByDb;
+
+function internalTeamOptions(format: InternalFormat) {
+  return getInternalTeams(format).map((teamColor) => ({
+    label: internalTeamLabels[teamColor],
+    value: teamColor.toLowerCase() as AiInternalTeam
+  }));
+}
 
 function cloneParsed(parsed: ParsedMatch) {
   return JSON.parse(JSON.stringify(parsed)) as ParsedMatch;
@@ -145,9 +149,7 @@ function cloneParsed(parsed: ParsedMatch) {
 function assignedTeamForPlayer(matchDay: MatchDay, playerId: string | null | undefined) {
   if (!playerId) return undefined;
   const teamColor = matchDay.assignments?.find((assignment) => assignment.playerId === playerId)?.teamColor;
-  if (teamColor === "RED") return "red";
-  if (teamColor === "BLUE") return "blue";
-  if (teamColor === "WHITE") return "white";
+  if (isInternalTeamColor(teamColor)) return teamColor.toLowerCase() as AiInternalTeam;
   return undefined;
 }
 
@@ -213,8 +215,9 @@ export default function ConfirmMatchDayPage() {
   const [pendingTeamResults, setPendingTeamResults] = useState<TeamRankingPreview[]>([]);
   const [manualTeamRanks, setManualTeamRanks] = useState<Record<InternalTeamColor, number>>({
     RED: 1,
-    BLUE: 2,
-    WHITE: 3
+    GREEN: 2,
+    BLUE: 3,
+    WHITE: 4
   });
   const [loadError, setLoadError] = useState<string>();
   const [aliasDrafts, setAliasDrafts] = useState<AliasDraft[]>([]);
@@ -224,6 +227,8 @@ export default function ConfirmMatchDayPage() {
     aliasType: "MANUAL"
   });
 
+  const internalFormat = normalizeInternalFormat(matchDay?.internalFormat);
+  const expectedTeamCount = getInternalTeams(internalFormat).length;
   const playerOptions = useMemo(
     () => players.map((player) => ({ label: player.name, value: player.id })),
     [players]
@@ -509,7 +514,7 @@ export default function ConfirmMatchDayPage() {
 
   function returnToEdit() {
     if (!matchDay) return;
-    const entryPath = matchDay.type === "INTERNAL" ? "/matchdays/internal" : "/matchdays/external";
+    const entryPath = matchDay.type === "INTERNAL" ? getInternalEntryPath(internalFormat) : "/matchdays/external";
     router.push(`${entryPath}?edit=${params.id}`);
   }
 
@@ -517,8 +522,11 @@ export default function ConfirmMatchDayPage() {
     if (submitting.current) return;
     const error = validateBeforeConfirm();
     if (error) { message.error(error); return; }
-    if (ranks && new Set(ranks.map((row) => row.rank)).size !== 3) {
-      message.error("第 1、2、3 名不能重复");
+    if (ranks && (
+      ranks.length !== expectedTeamCount ||
+      new Set(ranks.map((row) => row.rank)).size !== expectedTeamCount
+    )) {
+      message.error(`第 1 至 ${expectedTeamCount} 名不能重复`);
       return;
     }
     submitting.current = true;
@@ -549,11 +557,11 @@ export default function ConfirmMatchDayPage() {
           }
           return;
         }
-        if (response.status === 409 && payload.code === "TEAM_RANKING_CONFIRMATION_REQUIRED" && payload.teamResults?.length === 3) {
+        if (response.status === 409 && payload.code === "TEAM_RANKING_CONFIRMATION_REQUIRED" && payload.teamResults?.length === expectedTeamCount) {
           setPendingEventConfirmation(null);
           setEventConfirmationToken(token);
           setPendingTeamResults(payload.teamResults);
-          setManualTeamRanks(Object.fromEntries(payload.teamResults.map((result) => [result.teamColor, result.rank ?? 3])) as Record<InternalTeamColor, number>);
+          setManualTeamRanks(Object.fromEntries(payload.teamResults.map((result, index) => [result.teamColor, result.rank ?? index + 1])) as Record<InternalTeamColor, number>);
           return;
         }
         if (!response.ok) throw new Error(payload.message ?? `确认失败：${response.status}`);
@@ -582,7 +590,7 @@ export default function ConfirmMatchDayPage() {
         <Select
           style={{ width: 110 }}
           value={game.teamA}
-          options={teamOptions.filter((item) => item.value !== "external")}
+          options={internalTeamOptions(internalFormat)}
           onChange={(teamA) => updateGame(index, { teamA })}
         />
       )
@@ -593,7 +601,7 @@ export default function ConfirmMatchDayPage() {
         <Select
           style={{ width: 110 }}
           value={game.teamB}
-          options={teamOptions.filter((item) => item.value !== "external")}
+          options={internalTeamOptions(internalFormat)}
           onChange={(teamB) => updateGame(index, { teamB })}
         />
       )
@@ -841,7 +849,7 @@ export default function ConfirmMatchDayPage() {
         <div className="section-panel">
           <Descriptions bordered size="small" column={{ xs: 1, md: 3 }}>
             <Descriptions.Item label="日期">{matchDay.date.slice(0, 10)}</Descriptions.Item>
-            <Descriptions.Item label="类型">{matchDay.type === "INTERNAL" ? "队内赛" : "队外赛"}</Descriptions.Item>
+            <Descriptions.Item label="类型">{matchDay.type === "INTERNAL" ? internalFormat === "FOUR_TEAM" ? "队内赛（四队）" : "队内赛" : "队外赛"}</Descriptions.Item>
             <Descriptions.Item label="状态">{matchDay.parseStatus}</Descriptions.Item>
           </Descriptions>
         </div>
@@ -1019,8 +1027,8 @@ export default function ConfirmMatchDayPage() {
         }}
         onConfirm={() => void confirm(undefined, pendingEventConfirmation?.confirmationToken, true)} />
       <Modal
-        title="人工确认三队排名"
-        open={pendingTeamResults.length === 3}
+        title={internalFormat === "FOUR_TEAM" ? "人工确认四队排名" : "人工确认三队排名"}
+        open={pendingTeamResults.length === expectedTeamCount}
         okText="确认排名并入库"
         cancelText="返回修改比分"
         confirmLoading={saving}
@@ -1030,7 +1038,7 @@ export default function ConfirmMatchDayPage() {
         }}
         onOk={() =>
           void confirm(
-            (["RED", "BLUE", "WHITE"] as InternalTeamColor[]).map((teamColor) => ({
+            getInternalTeams(internalFormat).map((teamColor) => ({
               teamColor,
               rank: manualTeamRanks[teamColor]
             })), eventConfirmationToken
@@ -1041,7 +1049,7 @@ export default function ConfirmMatchDayPage() {
           type="warning"
           showIcon
           message="自动规则无法完全区分名次"
-          description="当前比赛尚未入库。请为红、蓝、白三队分别指定第 1、2、3 名，确认后才会写入比赛结果和球员积分。"
+          description={`当前比赛尚未入库。请为${getInternalTeams(internalFormat).map((team) => internalTeamLabels[team]).join("、")}分别指定第 1 至 ${expectedTeamCount} 名，确认后才会写入比赛结果和球员积分。`}
           style={{ marginBottom: 16 }}
         />
         <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -1065,7 +1073,7 @@ export default function ConfirmMatchDayPage() {
                 <Select
                   aria-label={`${internalTeamLabels[result.teamColor]}排名`}
                   value={manualTeamRanks[result.teamColor]}
-                  options={[1, 2, 3].map((rank) => ({ label: `第 ${rank} 名`, value: rank }))}
+                  options={Array.from({ length: expectedTeamCount }, (_, index) => ({ label: `第 ${index + 1} 名`, value: index + 1 }))}
                   onChange={(rank) =>
                     setManualTeamRanks((current) => ({ ...current, [result.teamColor]: rank }))
                   }

@@ -9,14 +9,22 @@ import { toPng } from "html-to-image";
 import { requestJson } from "@/lib/client-types";
 import type { StoredGoalAttribution } from "@/lib/match-events";
 import { shareEventText } from "@/lib/stats/share-events";
+import {
+  getInternalMatchLabel,
+  getInternalTeams,
+  internalTeamLabels,
+  normalizeInternalFormat,
+  type InternalFormat,
+  type InternalTeamColor
+} from "@/lib/internal-match";
 
-type TeamColor = "RED" | "BLUE" | "WHITE" | "EXTERNAL";
-type InternalTeamColor = Exclude<TeamColor, "EXTERNAL">;
+type TeamColor = InternalTeamColor | "EXTERNAL";
 
 type ShareMatchDay = {
   id: string;
   date: string;
   type: "INTERNAL" | "EXTERNAL";
+  internalFormat?: InternalFormat;
   parseStatus: "CONFIRMED";
   season?: { name: string };
   internalGames: {
@@ -49,11 +57,16 @@ type ShareMatchDay = {
   }[];
 };
 
-const teams: InternalTeamColor[] = ["BLUE", "RED", "WHITE"];
-const teamLabels: Record<InternalTeamColor, string> = { BLUE: "蓝", RED: "红", WHITE: "白" };
+const teamLabels: Record<InternalTeamColor, string> = {
+  RED: "红",
+  GREEN: "绿",
+  BLUE: "蓝",
+  WHITE: "白"
+};
 const teamClassNames: Record<InternalTeamColor, string> = {
-  BLUE: "share-team-blue",
   RED: "share-team-red",
+  GREEN: "share-team-green",
+  BLUE: "share-team-blue",
   WHITE: "share-team-white"
 };
 
@@ -88,6 +101,9 @@ export default function MatchDaySharePage() {
     void load();
   }, [params.id]);
 
+  const internalFormat = normalizeInternalFormat(matchDay?.internalFormat);
+  const teams = getInternalTeams(internalFormat);
+  const matchLabel = getInternalMatchLabel(internalFormat);
   const resultPoints = useMemo(
     () => new Map((matchDay?.teamResults ?? []).map((result) => [result.teamColor, result.matchPoints])),
     [matchDay?.teamResults]
@@ -135,8 +151,8 @@ export default function MatchDaySharePage() {
   async function shareLink() {
     if (!matchDay) return;
     const payload = {
-      title: "灵眸GPU 队内赛赛后战报",
-      text: matchDay.date.slice(0, 10) + " 队内赛结果",
+      title: `灵眸GPU ${matchLabel}赛后战报`,
+      text: matchDay.date.slice(0, 10) + ` ${matchLabel}结果`,
       url: window.location.href
     };
     try {
@@ -180,7 +196,7 @@ export default function MatchDaySharePage() {
         {!matchDay && !loadError ? (
           <div className="public-share-empty"><Empty description="正在加载赛后战报" /></div>
         ) : matchDay?.type !== "INTERNAL" ? (
-          <div className="public-share-empty"><Empty description="队外赛暂不生成三队战报" /></div>
+          <div className="public-share-empty"><Empty description="队外赛暂不生成赛后战报" /></div>
         ) : matchDay ? (
           <>
             <div className="public-share-meta">
@@ -190,13 +206,13 @@ export default function MatchDaySharePage() {
             </div>
 
             <div className="share-shot-wrap">
-              <div className="share-card" ref={cardRef}>
+              <div className={"share-card" + (internalFormat === "FOUR_TEAM" ? " is-four-team" : "")} ref={cardRef}>
                 <div className="share-brand-header">
                   <div className="share-brand-mark"><Trophy size={24} /></div>
                   <div><strong>灵眸GPU</strong><span>FOOTBALL CLUB · MATCH REPORT</span></div>
                 </div>
                 <div className="share-title">
-                  <div><span>队内赛</span><strong>赛后战报</strong></div>
+                  <div><span>{matchLabel}</span><strong>赛后战报</strong></div>
                   <time>{matchDay.date.slice(0, 10)}</time>
                 </div>
                 <table className="match-share-table">

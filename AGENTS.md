@@ -60,7 +60,8 @@ Windows 本地快速启动入口是 `start.bat`，实际逻辑在 `scripts/start
 - `app/players/page.tsx`：球员管理和批量导入。
 - `app/players/[id]/page.tsx`：球员详情和数据调整。
 - `app/seasons/page.tsx`：赛季管理。
-- `app/matchdays/internal/page.tsx`：队内赛录入。
+- `app/matchdays/internal/page.tsx`：三队队内赛录入。
+- `app/matchdays/internal-four/page.tsx`：四队队内赛录入。
 - `app/matchdays/external/page.tsx`：队外赛录入。
 - `app/matchdays/[id]/confirm/page.tsx`：AI 解析结果确认、编辑和入库。
 - `app/matchdays/[id]/share/page.tsx`：比赛日分享页。
@@ -112,10 +113,10 @@ PowerShell 读取含方括号的动态路由文件时，用 `-LiteralPath`，例
 
 队内赛：
 
-- 队伍颜色为红、蓝、白。
-- 常规 6 节，赛程顺序为白蓝、白红、红蓝、白蓝、白红、红蓝。
-- 单节胜 3 分，平 1 分，负 0 分。
-- 当天队伍排名后，该队出勤球员获得个人赛季积分：第一名 +3，第二名 +2，第三名 +1。
+- 通过 `MatchDay.internalFormat` 区分三队和四队；历史数据默认 `THREE_TEAM`，两者都属于 `MatchType.INTERNAL` 并合并进入现有队内统计。
+- 三队队伍颜色为红、蓝、白；常规 6 节，赛程顺序为白蓝、白红、红蓝、白蓝、白红、红蓝；当天名次基础积分为第一名 +3、第二名 +2、第三名 +1。
+- 四队队伍颜色为红、绿、蓝、白；常规 6 节单循环，赛程顺序为红绿、红蓝、红白、绿蓝、绿白、蓝白；当天名次基础积分为第一名 +4、第二名 +3、第三名 +2、第四名 +1。
+- 两种赛制单节均为胜 3 分、平 1 分、负 0 分。
 - 同分排序依据：总积分、净胜球、相互战绩；仍无法判断时标记需要人工确认。
 - 队内赛出勤按当天阵容表计算。
 - 阵容表中的临时未到场者仍正常计算出勤和原队排名积分；代打不替换或增加分队记录。
@@ -170,7 +171,7 @@ PowerShell 读取含方括号的动态路由文件时，用 `-LiteralPath`，例
 
 - `Player` / `PlayerAlias`
 - `Season`
-- `MatchDay`
+- `MatchDay`（含 `internalFormat`）
 - `TeamAssignment`
 - `InternalGame`
 - `GoalEvent`

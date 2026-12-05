@@ -31,6 +31,11 @@ const items = [
     label: <Link href="/matchdays/internal">队内赛录入</Link>
   },
   {
+    key: "/matchdays/internal-four",
+    icon: <ClipboardPlus size={18} />,
+    label: <Link href="/matchdays/internal-four">队内四队录入</Link>
+  },
+  {
     key: "/matchdays/external",
     icon: <ClipboardCheck size={18} />,
     label: <Link href="/matchdays/external">队外赛录入</Link>
@@ -43,6 +48,7 @@ function selectedKey(pathname: string) {
   if (pathname.startsWith("/admin")) return "/admin";
   if (pathname.startsWith("/players")) return "/players";
   if (pathname.startsWith("/seasons")) return "/seasons";
+  if (pathname.startsWith("/matchdays/internal-four")) return "/matchdays/internal-four";
   if (pathname.startsWith("/matchdays/internal")) return "/matchdays/internal";
   if (pathname.startsWith("/matchdays/external")) return "/matchdays/external";
   if (pathname.startsWith("/team-photos")) return "/team-photos";

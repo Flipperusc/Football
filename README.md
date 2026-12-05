@@ -66,7 +66,7 @@ Prisma schema 位于 `prisma/schema.prisma`，完整迁移历史位于 `prisma/m
 
 - `Player` / `PlayerAlias`
 - `Season`
-- `MatchDay`
+- `MatchDay`（通过 `internalFormat` 区分三队/四队）
 - `TeamAssignment`
 - `InternalGame`
 - `GoalEvent`
@@ -81,13 +81,19 @@ Prisma schema 位于 `prisma/schema.prisma`，完整迁移历史位于 `prisma/m
 
 1. 在“赛季管理”创建一个赛季，例如 7 月 1 日到 10 月 1 日。
 2. 在“球员管理”创建球员，并维护别名、简称、错别字候选。
-3. 在“队内赛录入”录入红队、蓝队、白队阵容和赛后文本。
+3. 在“队内赛录入”录入红队、蓝队、白队阵容和赛后文本；四队比赛使用独立的“队内四队录入”，阵容为红、绿、蓝、白。
 4. 点击“保存并解析”，服务端调用 DeepSeek 解析 JSON。
 5. 在“AI 解析确认”页面检查比分、进球、助攻、球员匹配、低置信度和 `uncertainItems`。
 6. 在表格中修改事件类型、得分队和球员，或把原文名字保存为球员别名。
 7. 点击“确认入库”，后端事务写入正式比赛数据。
 8. 在“榜单”查看射手榜、助攻榜、出勤榜、队内积分榜、门将榜和场均榜；门将榜按队内积分统计当前位置为“门将”的球员。
 9. 在球员详情页查看单人赛季数据和比赛记录。
+
+队内赛制：
+
+- 三队：红、蓝、白，6 节双循环，名次基础积分 3/2/1。
+- 四队：红、绿、蓝、白，6 节单循环，名次基础积分 4/3/2/1。
+- 四队比赛仍计入现有队内进球、助攻、出勤、积分和总数据榜单。
 
 队内赛特殊事件：
 
@@ -192,4 +198,5 @@ pnpm test:e2e
 - 数据库迁移通过 `corepack pnpm prisma migrate deploy` 执行。
 - 名单外代打与试训转正功能需要应用 `20261025000000_off_roster_guests` 迁移，再生成 Prisma Client、构建并重启。迁移增加角色代打标记及身份处理去重记录，不重写旧比赛统计。
 - 本次上线须应用全部待执行迁移，包括 `20261019000000_match_event_exceptions`、`20261021000000_trial_players_points` 和 `20261021010000_retire_points_eligibility`，再生成 Prisma Client、构建并重启应用。最后一项迁移恢复曾被取消的正式球员积分，按最后正式确认的加分和已保存奖项计算，不使用编辑草稿。历史进球性质保持不变。
+- 四队录入需要应用 `20261205000000_four_team_internal` 迁移。该迁移只新增 `GREEN` 枚举值、`InternalFormat` 类型和 `MatchDay.internalFormat` 字段，历史比赛默认保持三队。
 - 不要把 `.env` 提交到仓库。

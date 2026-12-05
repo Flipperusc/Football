@@ -12,6 +12,7 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
         id: true,
         date: true,
         type: true,
+        internalFormat: true,
         parseStatus: true,
         season: { select: { name: true } },
         internalGames: {

@@ -5,7 +5,8 @@ export const playerStatusSchema = z.enum(["ACTIVE", "INACTIVE"]);
 export const aliasTypeSchema = z.enum(["NICKNAME", "TYPO", "SHORT_NAME", "MANUAL"]);
 export const seasonStatusSchema = z.enum(["ACTIVE", "ENDED"]);
 export const matchTypeSchema = z.enum(["INTERNAL", "EXTERNAL"]);
-export const teamColorSchema = z.enum(["RED", "BLUE", "WHITE", "EXTERNAL"]);
+export const internalFormatSchema = z.enum(["THREE_TEAM", "FOUR_TEAM"]);
+export const teamColorSchema = z.enum(["RED", "GREEN", "BLUE", "WHITE", "EXTERNAL"]);
 export const assignmentRoleSchema = z.enum(["PLAYER", "GOALKEEPER"]);
 export const statAdjustmentMetricSchema = z.enum([
   "INTERNAL_GOALS",
@@ -144,6 +145,7 @@ export const matchDayCreateSchema = z.object({
   seasonId: z.string().min(1),
   date: z.coerce.date(),
   type: matchTypeSchema,
+  internalFormat: internalFormatSchema.default("THREE_TEAM"),
   rawText: z.string().optional().nullable(),
   participantCorrections: participantCorrectionsSchema.default([]),
   trialPlayers: trialPlayersInputSchema.default([]),
@@ -163,12 +165,14 @@ export const matchDayUpdateSchema = z.object({
 export const parseRequestSchema = z.object({
   rawText: z.string().min(1),
   matchType: matchTypeSchema,
+  internalFormat: internalFormatSchema.optional(),
   teamAssignments: z.array(teamAssignmentInputSchema).default([])
 });
 
 export const rosterParseRequestSchema = z.object({
   rawText: z.string().min(1),
-  matchType: matchTypeSchema
+  matchType: matchTypeSchema,
+  internalFormat: internalFormatSchema.default("THREE_TEAM")
 });
 
 export const confirmRequestSchema = z.object({
@@ -180,22 +184,23 @@ export const confirmRequestSchema = z.object({
   manualTeamRanks: z
     .array(
       z.object({
-        teamColor: z.enum(["RED", "BLUE", "WHITE"]),
-        rank: z.number().int().min(1).max(3)
+        teamColor: z.enum(["RED", "GREEN", "BLUE", "WHITE"]),
+        rank: z.number().int().min(1).max(4)
       })
     )
-    .length(3)
+    .min(1)
+    .max(4)
     .superRefine((rows, context) => {
-      if (new Set(rows.map((row) => row.teamColor)).size !== 3) {
+      if (new Set(rows.map((row) => row.teamColor)).size !== rows.length) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "红、蓝、白三队必须各设置一次排名"
+          message: "每支队伍只能设置一次排名"
         });
       }
-      if (new Set(rows.map((row) => row.rank)).size !== 3) {
+      if (new Set(rows.map((row) => row.rank)).size !== rows.length) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "第 1、2、3 名不能重复"
+          message: "名次不能重复"
         });
       }
     })

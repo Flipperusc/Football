@@ -15,10 +15,16 @@ import { requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
 import { getRankingRule } from "@/lib/ranking-rules";
 import type { PlayerActivity } from "@/lib/stats/player-activity";
+import {
+  getInternalMatchLabel,
+  normalizeInternalFormat,
+  type InternalFormat,
+  type InternalTeamColor
+} from "@/lib/internal-match";
 
 type LoginValues = { username: string; password: string };
 type TeamResultSummary = {
-  teamColor: "RED" | "BLUE" | "WHITE";
+  teamColor: InternalTeamColor;
   matchPoints: number;
   goalsFor: number;
   goalsAgainst: number;
@@ -29,6 +35,7 @@ type PublicMatchDaySummary = {
   id: string;
   date: string;
   type: "INTERNAL" | "EXTERNAL";
+  internalFormat?: InternalFormat;
   confirmedAt?: string | null;
   goalCount: number;
   playerCount: number;
@@ -63,7 +70,7 @@ const avatarPalettes = [
   ["#026aa2", "#36bffa"], ["#175cd3", "#84caff"], ["#194185", "#528bff"]
 ];
 const teamLabels: Record<TeamResultSummary["teamColor"], string> = {
-  BLUE: "蓝队", RED: "红队", WHITE: "白队"
+  RED: "红队", GREEN: "绿队", BLUE: "蓝队", WHITE: "白队"
 };
 
 function avatarStyle(name: string): CSSProperties {
@@ -492,11 +499,11 @@ export default function PublicTeamPage() {
                 <CalendarCheck2 size={18} />
                 <div>
                   <strong>{formatMatchDate(latestMatch.date)}</strong>
-                  <span>{latestMatch.type === "INTERNAL" ? "队内赛" : "队外赛"}</span>
+                  <span>{latestMatch.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(latestMatch.internalFormat)) : "队外赛"}</span>
                 </div>
               </div>
               {latestMatch.type === "INTERNAL" && latestMatch.teamResults.length ? (
-                <div className="public-team-results">
+                <div className={"public-team-results" + (latestMatch.teamResults.length === 4 ? " is-four-team" : "")}>
                   {[...latestMatch.teamResults]
                     .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
                     .map((result) => (

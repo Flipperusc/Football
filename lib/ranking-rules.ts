@@ -63,7 +63,7 @@ export const rankingRuleGroups: RankingRuleGroup[] = [
         description: "比较球员在全部已确认比赛中的出勤次数。",
         calculation: "总出勤 = 队内赛出勤 + 队外赛出勤。同一比赛日同一球员最多计 1 次出勤。",
         eligibility: "总出勤大于 0 的球员进入榜单。",
-        notes: ["队内赛按当天红、蓝、白阵容统计；队外赛按当天队外赛阵容统计。"]
+        notes: ["队内赛按当天红、蓝、白或红、绿、蓝、白阵容统计；队外赛按当天队外赛阵容统计。"]
       }),
       standardRule({
         key: "all-goals-rate",
@@ -82,7 +82,7 @@ export const rankingRuleGroups: RankingRuleGroup[] = [
         key: "internal-points",
         title: "队内积分榜",
         description: "比较球员在队内赛中累计获得的个人赛季积分。",
-        calculation: "每小节胜 3 分、平 1 分、负 0 分；三队按小节积分、净胜球、相互战绩依次确定名次，无法区分时人工确认。当天第一、第二、第三名队伍的出勤球员分别获得 3、2、1 基础分，再累计有效额外加减分和后台人工调整。",
+        calculation: "每小节胜 3 分、平 1 分、负 0 分；三队按小节积分、净胜球、相互战绩依次确定名次，无法区分时人工确认。三队比赛第一、第二、第三名队伍的出勤球员分别获得 3、2、1 基础分；四队比赛第一、第二、第三、第四名分别获得 4、3、2、1 基础分，再累计有效额外加减分和后台人工调整。",
         eligibility: "队内积分大于 0 的球员进入榜单。",
         notes: ["最佳后卫奖项次数单独统计，不重复计入队内积分。", "队外赛不产生队内积分。"]
       }),
@@ -114,7 +114,7 @@ export const rankingRuleGroups: RankingRuleGroup[] = [
         key: "internal-appearances",
         title: "队内出勤榜",
         description: "比较球员参加队内赛的比赛日数量。",
-        calculation: "球员出现在某个已确认队内赛比赛日的红、蓝或白队阵容中，该比赛日计 1 次出勤。",
+        calculation: "球员出现在某个已确认队内赛比赛日的当天分队阵容中，该比赛日计 1 次出勤；三队和四队赛制均计入队内出勤。",
         eligibility: "队内赛出勤大于 0 的球员进入榜单。"
       }),
       standardRule({

@@ -2,8 +2,13 @@ import { z } from "zod";
 import { isTrialLabel } from "./automatic-trials";
 import type { ParserPlayer } from "./local-parser";
 import { isDeepSeekConfigured, requestDeepSeekJson } from "./deepseek-client";
+import {
+  getInternalTeams,
+  type InternalFormat,
+  type InternalTeamColor
+} from "@/lib/internal-match";
 
-const rosterTeamColorSchema = z.enum(["RED", "BLUE", "WHITE", "EXTERNAL"]);
+const rosterTeamColorSchema = z.enum(["RED", "GREEN", "BLUE", "WHITE", "EXTERNAL"]);
 const rosterRoleSchema = z.enum(["PLAYER", "GOALKEEPER"]);
 
 const rosterCandidateSchema = z.object({
@@ -42,16 +47,18 @@ export type RosterAssignment = z.infer<typeof rosterAssignmentSchema>;
 type RosterParseInput = {
   rawText: string;
   matchType: "INTERNAL" | "EXTERNAL";
+  internalFormat?: InternalFormat;
   players: ParserPlayer[];
 };
 
 type RosterImageParseInput = {
   imageDataUrl: string;
+  internalFormat?: InternalFormat;
   players: ParserPlayer[];
 };
 
 type AiRosterRow = {
-  teamColor: "RED" | "BLUE" | "WHITE" | "EXTERNAL";
+  teamColor: "RED" | "GREEN" | "BLUE" | "WHITE" | "EXTERNAL";
   role: "PLAYER" | "GOALKEEPER";
   rawName: string;
 };
@@ -78,6 +85,7 @@ const DEEPSEEK_ROSTER_VISION_MODEL = "deepseek-flash";
 
 const teamPrefixMatchers: { teamColor: AiRosterRow["teamColor"]; pattern: RegExp }[] = [
   { teamColor: "RED", pattern: /^\s*(?:\u7ea2\u961f?|\bred\b)\s*[:\uFF1A,，、;\s-]*/i },
+  { teamColor: "GREEN", pattern: /^\s*(?:\u7eff\u961f?|\bgreen\b)\s*[:\uFF1A,，、;\s-]*/i },
   { teamColor: "BLUE", pattern: /^\s*(?:\u84dd\u961f?|\bblue\b)\s*[:\uFF1A,，、;\s-]*/i },
   { teamColor: "WHITE", pattern: /^\s*(?:\u767d\u961f?|\bwhite\b)\s*[:\uFF1A,，、;\s-]*/i }
 ];
@@ -85,6 +93,8 @@ const teamPrefixMatchers: { teamColor: AiRosterRow["teamColor"]; pattern: RegExp
 const ignoredChineseTokens = new Set([
   "\u7ea2",
   "\u7ea2\u961f",
+  "\u7eff",
+  "\u7eff\u961f",
   "\u84dd",
   "\u84dd\u961f",
   "\u767d",
@@ -193,15 +203,15 @@ function applyInternalGoalkeeperRule(
   if (matchType !== "INTERNAL") return assignments;
   if (policy === "EXPLICIT_ONLY") return assignments;
 
-  const lastIndexByTeam = new Map<"RED" | "BLUE" | "WHITE", number>();
+  const lastIndexByTeam = new Map<InternalTeamColor, number>();
   assignments.forEach((assignment, index) => {
-    if (assignment.teamColor === "RED" || assignment.teamColor === "BLUE" || assignment.teamColor === "WHITE") {
+    if (assignment.teamColor !== "EXTERNAL") {
       lastIndexByTeam.set(assignment.teamColor, index);
     }
   });
 
   return assignments.map((assignment, index) => {
-    if (assignment.teamColor !== "RED" && assignment.teamColor !== "BLUE" && assignment.teamColor !== "WHITE") {
+    if (assignment.teamColor === "EXTERNAL") {
       return assignment;
     }
     return {
@@ -308,7 +318,9 @@ function finalizeRows(
   const assignments: RosterAssignment[] = [];
   const uncertainItems: RosterParseResult["uncertainItems"] = [];
   const seen = new Set<string>();
-  const internalTeamByPlayer = new Map<string, "RED" | "BLUE" | "WHITE">();
+  const internalTeamByPlayer = new Map<string, InternalTeamColor>();
+  const format = input.internalFormat ?? "THREE_TEAM";
+  const allowedInternalTeams = new Set<string>(getInternalTeams(format));
 
   for (const row of rows) {
     const rawName = sanitizePersonName(row.rawName);
@@ -316,6 +328,14 @@ function finalizeRows(
 
     const teamColor = input.matchType === "EXTERNAL" ? "EXTERNAL" : row.teamColor;
     if (input.matchType === "INTERNAL" && teamColor === "EXTERNAL") continue;
+    if (input.matchType === "INTERNAL" && !allowedInternalTeams.has(teamColor)) {
+      uncertainItems.push({
+        rawText: rawName,
+        reason: "识别到的队伍不属于当前队内赛制，请人工检查。",
+        candidates: []
+      });
+      continue;
+    }
 
     const matched = matchRawName(rawName, input.players);
     if (input.matchType === "INTERNAL" && matched.playerId) {
@@ -376,15 +396,17 @@ function buildRosterPrompt(input: RosterParseInput) {
     name: player.name,
     aliases: player.aliases.map((alias) => alias.alias)
   }));
+  const format = input.internalFormat ?? "THREE_TEAM";
+  const teamColors = getInternalTeams(format).join("|");
 
   return [
     "You are a roster structuring engine. Return valid JSON only.",
     "Your task is to convert the user's roster text into structured rows that code can fill into a form.",
-    "Return exactly this shape: {\"assignments\":[{\"teamColor\":\"RED|BLUE|WHITE|EXTERNAL\",\"role\":\"PLAYER|GOALKEEPER\",\"rawName\":\"Chinese name from input\"}]}",
+    `Return exactly this shape: {"assignments":[{"teamColor":"${teamColors}|EXTERNAL","role":"PLAYER|GOALKEEPER","rawName":"Chinese name from input"}]}`,
     "Critical rule: ignore all Arabic digits completely, including 0-9 and full-width digits. Digits are never player names, jersey numbers, team names, or goalkeeper markers.",
     "Only Chinese text can become rawName. rawName must contain Chinese characters only. Strip spaces, punctuation, colons, commas, and digits.",
     "Do not infer GOALKEEPER from a digit line such as 10. For INTERNAL matches, the last valid player name under each team is the goalkeeper.",
-    "For INTERNAL matches, use section headers: \\u7ea2 or \\u7ea2\\u961f means RED, \\u84dd or \\u84dd\\u961f means BLUE, \\u767d or \\u767d\\u961f means WHITE.",
+    `For INTERNAL matches, use only these team colors: ${teamColors}. Section headers map as follows: 红/红队=RED, 绿/绿队=GREEN, 蓝/蓝队=BLUE, 白/白队=WHITE.`,
     "For EXTERNAL matches, every player row must use teamColor EXTERNAL.",
     "Do not output team color words, role words, punctuation, or numbers as players.",
     "Use the known player list only to help identify names and aliases. Do not invent names that are not present in the roster text.",
@@ -394,17 +416,18 @@ function buildRosterPrompt(input: RosterParseInput) {
   ].join("\n\n");
 }
 
-function buildRosterImagePrompt(players: ParserPlayer[]) {
+function buildRosterImagePrompt(players: ParserPlayer[], format: InternalFormat) {
   const playerList = players.map((player) => ({
     name: player.name,
     aliases: player.aliases.map((alias) => alias.alias)
   }));
+  const teamColors = getInternalTeams(format).join("|");
 
   return [
     "You are an OCR and roster-structuring engine for one Chinese internal football match roster image. Return valid JSON only.",
-    "Read the image layout, headings, columns, labels, and Chinese names. Identify which visible names belong to RED, BLUE, or WHITE.",
-    "Return exactly this shape: {\"rawText\":\"normalized OCR text\",\"assignments\":[{\"teamColor\":\"RED|BLUE|WHITE\",\"role\":\"PLAYER|GOALKEEPER\",\"rawName\":\"Chinese name from image\"}]}",
-    "rawText must be editable normalized roster text ordered as red team, blue team, then white team, with a team heading and one visible name per line.",
+    `Read the image layout, headings, columns, labels, and Chinese names. Identify which visible names belong to ${teamColors}.`,
+    `Return exactly this shape: {"rawText":"normalized OCR text","assignments":[{"teamColor":"${teamColors}","role":"PLAYER|GOALKEEPER","rawName":"Chinese name from image"}]}`,
+    `rawText must be editable normalized roster text ordered as ${getInternalTeams(format).map((team) => team.toLowerCase()).join(" team, ")} team, with a team heading and one visible name per line.`,
     "Preserve an explicitly visible GK, 门将, or 守门员 label in rawText on the same line as its player, normalized as 'GK 姓名'. Never add a goalkeeper label that is not visible in the image.",
     "A GK, 门将, or 守门员 label may be outside the table at the left edge and apply to the entire aligned row across team columns. This is explicit goalkeeper evidence for EVERY name in that row, not just the nearest name. Preserve each name under its own column team and write GK 姓名 for each in rawText. For example, columns 红/白/蓝 with a shared GK row 小王/万新/陶陶 mean RED 小王, WHITE 万新, BLUE 陶陶 are all GOALKEEPER. Numeric rows above that row are not players or role markers.",
     "Ignore scores, dates, times, jersey numbers, chat messages, watermarks, and other non-roster content. Never treat a number as a player.",
@@ -442,7 +465,8 @@ export async function parseRosterWithAi(input: RosterParseInput) {
 }
 
 export async function parseRosterImageWithAi(input: RosterImageParseInput) {
-  const prompt = buildRosterImagePrompt(input.players);
+  const format = input.internalFormat ?? "THREE_TEAM";
+  const prompt = buildRosterImagePrompt(input.players, format);
   const result = await requestDeepSeekJson({
     entrypoint: "roster-image-ocr",
     model: DEEPSEEK_ROSTER_VISION_MODEL,
@@ -456,6 +480,7 @@ export async function parseRosterImageWithAi(input: RosterImageParseInput) {
       const rosterInput: RosterParseInput = {
         rawText: imageResult.rawText,
         matchType: "INTERNAL",
+        internalFormat: format,
         players: input.players
       };
       const rows = imageResult.assignments.length

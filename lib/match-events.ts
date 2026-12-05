@@ -1,9 +1,19 @@
 import type { TeamColor } from "@/lib/stats/types";
 
-export type InternalTeam = "red" | "blue" | "white";
-export type InternalTeamColor = Exclude<TeamColor, "EXTERNAL">;
-export const internalTeamLabels: Record<InternalTeam, string> = { red: "红队", blue: "蓝队", white: "白队" };
-export const internalTeamToDb = { red: "RED", blue: "BLUE", white: "WHITE" } as const;
+import {
+  aiInternalTeamLabels,
+  type AiInternalTeam,
+  type InternalTeamColor
+} from "@/lib/internal-match";
+
+export type InternalTeam = AiInternalTeam;
+export const internalTeamLabels: Record<InternalTeam, string> = aiInternalTeamLabels;
+export const internalTeamToDb: Record<InternalTeam, InternalTeamColor> = {
+  red: "RED",
+  green: "GREEN",
+  blue: "BLUE",
+  white: "WHITE"
+};
 
 export type TrialParticipant = { id: string; name: string; confirmed: boolean };
 type EventPlayer = { trialPlayerId?: string | null; playerId: string | null; rawName: string; matchedName?: string | null };
@@ -89,7 +99,7 @@ export function inspectInternalEvents(parsed: { games: EventGame[] }, assignment
   const assignedIds = new Set<string>();
   for (const assignment of assignments) {
     if (assignedIds.has(assignment.playerId)) issues.push("同一球员不能重复分队");
-    if (assignment.teamColor === "EXTERNAL") issues.push("队内赛名单只能使用红、蓝、白队");
+    if (assignment.teamColor === "EXTERNAL") issues.push("队内赛名单只能使用当天赛制的队伍颜色");
     assignedIds.add(assignment.playerId);
   }
   const sections = new Set<number>();

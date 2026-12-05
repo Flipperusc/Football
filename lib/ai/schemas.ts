@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const aiTeamColorSchema = z.enum(["red", "blue", "white", "external"]);
+export const aiTeamColorSchema = z.enum(["red", "green", "blue", "white", "external"]);
 
 export const matchedPlayerSchema = z.object({
   rawName: z.string(),
@@ -63,6 +63,7 @@ export const uncertainItemSchema = z.object({
 
 export const internalParseResultSchema = z.object({
   matchType: z.literal("internal"),
+  format: z.enum(["THREE_TEAM", "FOUR_TEAM"]).default("THREE_TEAM"),
   games: z.array(parsedInternalGameSchema),
   awards: z.array(parsedAwardSchema).default([]),
   bonusPoints: z.array(parsedBonusPointSchema).default([]),

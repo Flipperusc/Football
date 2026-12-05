@@ -16,6 +16,7 @@ type PlayerDetail = {
     id: string;
     date: string;
     type: "INTERNAL" | "EXTERNAL";
+    internalFormat?: "THREE_TEAM" | "FOUR_TEAM";
     parseStatus: string;
     goalEvents: (StoredGoalAttribution & {
       id: string;
@@ -76,7 +77,11 @@ export default function PlayerDetailPage() {
     {
       title: "类型",
       dataIndex: "type",
-      render: (type: string) => (type === "INTERNAL" ? "队内赛" : "队外赛")
+      render: (type: string, row) => (
+        type === "INTERNAL"
+          ? row.internalFormat === "FOUR_TEAM" ? "队内赛（四队）" : "队内赛"
+          : "队外赛"
+      )
     },
     {
       title: "进球/助攻明细",

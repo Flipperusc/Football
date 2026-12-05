@@ -9,9 +9,18 @@ import { getRequestErrorMessage, requestJson } from "@/lib/client-types";
 import { useElapsedSeconds } from "@/lib/use-elapsed-seconds";
 import { TrialPlayersPanel } from "@/components/TrialPlayersPanel";
 import { applyRosterParticipantCorrections, mergePendingTrials, retainKnownPlayerCorrections, type TrialDraft } from "@/lib/trial-players";
+import {
+  getInternalEntryPath,
+  getInternalTeams,
+  internalTeamLabels,
+  internalTeamTagColors,
+  isInternalTeamColor,
+  normalizeInternalFormat,
+  type InternalFormat,
+  type InternalTeamColor
+} from "@/lib/internal-match";
 
-type TeamColor = "RED" | "BLUE" | "WHITE" | "EXTERNAL";
-type InternalTeamColor = Exclude<TeamColor, "EXTERNAL">;
+type TeamColor = InternalTeamColor | "EXTERNAL";
 
 type Assignment = {
   teamColor: TeamColor;
@@ -56,18 +65,6 @@ type RecognizeSource = "text" | "image";
 const rosterImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const maxRosterImageBytes = 8 * 1024 * 1024;
 
-const teamLabels: Record<InternalTeamColor, string> = {
-  RED: "红队",
-  BLUE: "蓝队",
-  WHITE: "白队"
-};
-
-const teamTagColors: Record<InternalTeamColor, string> = {
-  RED: "red",
-  BLUE: "blue",
-  WHITE: "default"
-};
-
 function todayInput() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -77,10 +74,16 @@ function unique<T>(values: T[]) {
 }
 
 function isInternalTeam(teamColor: TeamColor): teamColor is InternalTeamColor {
-  return teamColor === "RED" || teamColor === "BLUE" || teamColor === "WHITE";
+  return isInternalTeamColor(teamColor);
 }
 
-export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
+export function MatchEntryForm({
+  type,
+  internalFormat = "THREE_TEAM"
+}: {
+  type: "INTERNAL" | "EXTERNAL";
+  internalFormat?: InternalFormat;
+}) {
   const { message } = App.useApp();
   const router = useRouter();
   const [form] = Form.useForm<FormValues>();
@@ -106,11 +109,13 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
   const [externalRosterText, setExternalRosterText] = useState("");
   const [teamPlayers, setTeamPlayers] = useState<Record<InternalTeamColor, string[]>>({
     RED: [],
+    GREEN: [],
     BLUE: [],
     WHITE: []
   });
   const [goalkeepers, setGoalkeepers] = useState<Record<InternalTeamColor, string | undefined>>({
     RED: undefined,
+    GREEN: undefined,
     BLUE: undefined,
     WHITE: undefined
   });
@@ -142,6 +147,9 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
         }
 
         if (matchRow.type !== type) throw new Error("比赛类型与当前录入页面不一致");
+        if (type === "INTERNAL" && normalizeInternalFormat(matchRow.internalFormat) !== internalFormat) {
+          throw new Error("队内赛制与当前录入页面不一致");
+        }
         setEditingConfirmedMatch(matchRow.parseStatus === "CONFIRMED");
         setParseFailed(matchRow.parseStatus === "FAILED");
 
@@ -156,9 +164,10 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
         if (type === "INTERNAL") {
           setTrialPlayers(matchRow.trialPlayers ?? []);
           setParticipantCorrections(matchRow.participantCorrections ?? []);
-          const nextTeamPlayers: Record<InternalTeamColor, string[]> = { RED: [], BLUE: [], WHITE: [] };
+          const nextTeamPlayers: Record<InternalTeamColor, string[]> = { RED: [], GREEN: [], BLUE: [], WHITE: [] };
           const nextGoalkeepers: Record<InternalTeamColor, string | undefined> = {
             RED: undefined,
+            GREEN: undefined,
             BLUE: undefined,
             WHITE: undefined
           };
@@ -180,7 +189,7 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
       }
     }
     void load();
-  }, [form, message, type]);
+  }, [form, message, type, internalFormat]);
 
   const playerOptions = useMemo(
     () => players.map((player) => ({ label: player.name, value: player.id })),
@@ -188,7 +197,7 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
   );
 
   function internalAssignments() {
-    return (["RED", "BLUE", "WHITE"] as const).flatMap((teamColor) => {
+    return getInternalTeams(internalFormat).flatMap((teamColor) => {
       const keeper = goalkeepers[teamColor];
       const rows: Assignment[] = teamPlayers[teamColor]
         .filter((playerId) => playerId !== keeper)
@@ -224,13 +233,14 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
   async function parseRoster(rawText: string, matchType: "INTERNAL" | "EXTERNAL") {
     return requestJson<RosterParseResponse>("/api/roster/parse", {
       method: "POST",
-      body: JSON.stringify({ rawText, matchType })
+      body: JSON.stringify({ rawText, matchType, internalFormat })
     });
   }
 
   async function parseRosterImage(file: File) {
     const formData = new FormData();
     formData.append("file", file);
+    formData.append("internalFormat", internalFormat);
     return requestJson<RosterImageParseResponse>("/api/roster/parse-image", {
       method: "POST",
       body: formData
@@ -276,11 +286,13 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
   ) {
     const nextTeamPlayers: Record<InternalTeamColor, string[]> = {
       RED: [],
+      GREEN: [],
       BLUE: [],
       WHITE: []
     };
     const nextGoalkeepers: Record<InternalTeamColor, string | undefined> = {
       RED: undefined,
+      GREEN: undefined,
       BLUE: undefined,
       WHITE: undefined
     };
@@ -304,35 +316,29 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
       }
     }
 
-    setTeamPlayers((current) => ({
-      RED: unique([
-        ...current.RED.filter((id) => !recognizedPlayerIds.has(id)),
-        ...nextTeamPlayers.RED
-      ]),
-      BLUE: unique([
-        ...current.BLUE.filter((id) => !recognizedPlayerIds.has(id)),
-        ...nextTeamPlayers.BLUE
-      ]),
-      WHITE: unique([
-        ...current.WHITE.filter((id) => !recognizedPlayerIds.has(id)),
-        ...nextTeamPlayers.WHITE
-      ])
-    }));
-    setGoalkeepers((current) =>
-      options.replaceGoalkeepers
-        ? nextGoalkeepers
-        : {
-            RED:
-              nextGoalkeepers.RED ??
-              (current.RED && !recognizedPlayerIds.has(current.RED) ? current.RED : undefined),
-            BLUE:
-              nextGoalkeepers.BLUE ??
-              (current.BLUE && !recognizedPlayerIds.has(current.BLUE) ? current.BLUE : undefined),
-            WHITE:
-              nextGoalkeepers.WHITE ??
-              (current.WHITE && !recognizedPlayerIds.has(current.WHITE) ? current.WHITE : undefined)
-          }
-    );
+    setTeamPlayers((current) => {
+      const next = { ...current };
+      for (const teamColor of getInternalTeams(internalFormat)) {
+        next[teamColor] = unique([
+          ...current[teamColor].filter((id) => !recognizedPlayerIds.has(id)),
+          ...nextTeamPlayers[teamColor]
+        ]);
+      }
+      return next;
+    });
+    setGoalkeepers((current) => {
+      const next = { ...current };
+      for (const teamColor of getInternalTeams(internalFormat)) {
+        const currentGoalkeeper = current[teamColor];
+        next[teamColor] = options.replaceGoalkeepers
+          ? nextGoalkeepers[teamColor]
+          : nextGoalkeepers[teamColor] ??
+            (currentGoalkeeper && !recognizedPlayerIds.has(currentGoalkeeper)
+              ? currentGoalkeeper
+              : undefined);
+      }
+      return next;
+    });
 
     const uncertainCount = result.parsed.uncertainItems.length;
     if (uncertainCount > 0) {
@@ -443,7 +449,7 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
     const assignments = type === "INTERNAL" ? internalAssignments() : externalAssignments(values);
     const retainedCorrections = retainKnownPlayerCorrections(participantCorrections, players);
     if (type === "INTERNAL" && assignments.length === 0) {
-      message.error("请先填写红队、蓝队、白队球员，否则无法给球员分配第一名/第二名/第三名积分");
+      message.error(`请先填写${getInternalTeams(internalFormat).map((team) => internalTeamLabels[team]).join("、")}球员，否则无法给球员分配名次积分`);
       return;
     }
     const wasEditing = Boolean(editingMatchDayId);
@@ -470,6 +476,7 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
               seasonId: values.seasonId,
               date: values.date,
               type,
+              internalFormat,
               rawText: values.rawText,
               assignments,
               ...(type === "INTERNAL" ? { trialPlayers, participantCorrections: retainedCorrections } : {})
@@ -483,7 +490,7 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
       setEditingConfirmedMatch(false);
       setParseFailed(false);
       if (!editingMatchDayId) {
-        const entryPath = type === "INTERNAL" ? "/matchdays/internal" : "/matchdays/external";
+        const entryPath = type === "INTERNAL" ? getInternalEntryPath(internalFormat) : "/matchdays/external";
         router.replace(`${entryPath}?edit=${matchDay.id}`);
       }
 
@@ -494,6 +501,7 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
         body: JSON.stringify({
           rawText: values.rawText,
           matchType: type,
+          internalFormat,
           teamAssignments: assignments
         })
       });
@@ -571,7 +579,7 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
             recognizeElapsedSeconds >= 45
               ? "首次尝试时间较长，系统可能正在重试。请继续等待当前请求返回。"
               : recognizeSource === "image"
-                ? "OCR 完成后会回填可编辑文本，并自动填入红、蓝、白队阵容。"
+                ? `OCR 完成后会回填可编辑文本，并自动填入${getInternalTeams(internalFormat).map((team) => internalTeamLabels[team]).join("、")}阵容。`
                 : "识别完成后会自动填入名单。"
           }
           style={{ marginBottom: 12 }}
@@ -616,7 +624,9 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
                 rows={8}
                 value={rosterText}
                 onChange={(event) => setRosterText(event.target.value)}
-                placeholder={"红\n果之林\n欧巴\n十三\n...\n10\n小王\n蓝\n肖老师\n...\n白\n游老师\n..."}
+                placeholder={internalFormat === "FOUR_TEAM"
+                  ? "红\n果之林\n欧巴\n...\n绿\n小王\n...\n蓝\n肖老师\n...\n白\n游老师\n..."
+                  : "红\n果之林\n欧巴\n十三\n...\n10\n小王\n蓝\n肖老师\n...\n白\n游老师\n..."}
               />
             </Form.Item>
             <Space wrap>
@@ -658,9 +668,9 @@ export function MatchEntryForm({ type }: { type: "INTERNAL" | "EXTERNAL" }) {
 
           {quickAliasPanel}
 
-          {(["RED", "BLUE", "WHITE"] as const).map((teamColor) => (
+          {getInternalTeams(internalFormat).map((teamColor) => (
             <div className="team-band" key={teamColor}>
-              <Tag color={teamTagColors[teamColor]}>{teamLabels[teamColor]}</Tag>
+              <Tag color={internalTeamTagColors[teamColor]}>{internalTeamLabels[teamColor]}</Tag>
               <div className="form-grid" style={{ marginTop: 12 }}>
                 <div>
                   <label>普通球员</label>

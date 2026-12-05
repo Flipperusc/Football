@@ -18,6 +18,7 @@ type MatchActivityInput = {
   id: string;
   date: Date | string;
   type: "INTERNAL" | "EXTERNAL";
+  internalFormat?: "THREE_TEAM" | "FOUR_TEAM";
   internalGames: { id: string; sectionNo: number }[];
   goalEvents: {
     kind?: "NORMAL" | "OWN_GOAL";
@@ -90,7 +91,9 @@ export function buildPlayerActivities(
 
   for (const match of matches) {
     const dateLabel = monthDay(match.date);
-    const matchLabel = match.type === "INTERNAL" ? "队内赛" : "队外赛";
+    const matchLabel = match.type === "INTERNAL"
+      ? match.internalFormat === "FOUR_TEAM" ? "队内赛（四队）" : "队内赛"
+      : "队外赛";
     const sections = new Map(match.internalGames.map((game) => [game.id, game.sectionNo]));
     const matchOccurredAt = occurredAt(match.date);
 

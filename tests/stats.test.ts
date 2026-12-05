@@ -81,6 +81,32 @@ describe("football statistics", () => {
     expect(results[0].matchPoints).toBe(7);
   });
 
+  it("calculates four-team rankings and awards 4/3/2/1 points", () => {
+    const results = calculateTeamResults([
+      { matchDayId: "m1", sectionNo: 1, teamA: "RED", teamB: "GREEN", scoreA: 1, scoreB: 0 },
+      { matchDayId: "m1", sectionNo: 2, teamA: "RED", teamB: "BLUE", scoreA: 1, scoreB: 0 },
+      { matchDayId: "m1", sectionNo: 3, teamA: "RED", teamB: "WHITE", scoreA: 1, scoreB: 0 },
+      { matchDayId: "m1", sectionNo: 4, teamA: "GREEN", teamB: "BLUE", scoreA: 1, scoreB: 0 },
+      { matchDayId: "m1", sectionNo: 5, teamA: "GREEN", teamB: "WHITE", scoreA: 1, scoreB: 0 },
+      { matchDayId: "m1", sectionNo: 6, teamA: "BLUE", teamB: "WHITE", scoreA: 1, scoreB: 0 }
+    ], "FOUR_TEAM");
+
+    expect(results.map((result) => result.teamColor)).toEqual(["RED", "GREEN", "BLUE", "WHITE"]);
+    expect(results.map((result) => result.seasonPointsAwarded)).toEqual([4, 3, 2, 1]);
+    expect(results.every((result) => !result.needsManualReview)).toBe(true);
+
+    const points = allocatePlayerMatchdayPoints({
+      teamResults: results,
+      assignments: [
+        { matchDayId: "m1", teamColor: "RED", playerId: "p-red" },
+        { matchDayId: "m1", teamColor: "GREEN", playerId: "p-green" },
+        { matchDayId: "m1", teamColor: "BLUE", playerId: "p-blue" },
+        { matchDayId: "m1", teamColor: "WHITE", playerId: "p-white" }
+      ]
+    });
+    expect(points.map((point) => point.basePoints)).toEqual([4, 3, 2, 1]);
+  });
+
   it("allocates team points plus bonus points to assigned players", () => {
     const points = allocatePlayerMatchdayPoints({
       teamResults: [

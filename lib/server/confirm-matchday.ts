@@ -20,8 +20,14 @@ import type {
   TeamAssignmentInput,
   TeamColor
 } from "@/lib/stats/types";
-
-type InternalTeamColor = Exclude<TeamColor, "EXTERNAL">;
+import {
+  getInternalPointsByRank,
+  getInternalTeams,
+  normalizeInternalFormat,
+  type AiInternalTeam,
+  type InternalFormat,
+  type InternalTeamColor
+} from "@/lib/internal-match";
 
 type ManualTeamRank = {
   teamColor: InternalTeamColor;
@@ -53,14 +59,22 @@ export class TeamRankingConfirmationRequired extends Error {
   readonly status = 409;
   readonly code = "TEAM_RANKING_CONFIRMATION_REQUIRED";
 
-  constructor(readonly teamResults: ReturnType<typeof calculateTeamResults>) {
-    super("三队自动排名仍有并列，请人工确认第 1、2、3 名后再入库");
+  constructor(
+    readonly teamResults: ReturnType<typeof calculateTeamResults>,
+    readonly format: InternalFormat = "THREE_TEAM"
+  ) {
+    super(
+      format === "FOUR_TEAM"
+        ? "四队自动排名仍有并列，请人工确认第 1、2、3、4 名后再入库"
+        : "三队自动排名仍有并列，请人工确认第 1、2、3 名后再入库"
+    );
     this.name = "TeamRankingConfirmationRequired";
   }
 }
 
 const colorToDb = {
   red: "RED",
+  green: "GREEN",
   blue: "BLUE",
   white: "WHITE",
   external: "EXTERNAL"
@@ -79,17 +93,24 @@ function collectMissingPlayers(parsed: ParseResult) {
 
 function applyManualTeamRanks(
   teamResults: ReturnType<typeof calculateTeamResults>,
-  manualTeamRanks: ManualTeamRank[]
+  manualTeamRanks: ManualTeamRank[],
+  format: InternalFormat
 ) {
+  const expectedTeams = getInternalTeams(format);
   const rankByTeam = new Map(manualTeamRanks.map((row) => [row.teamColor, row.rank]));
   const ranks = manualTeamRanks.map((row) => row.rank);
   if (
-    manualTeamRanks.length !== 3 ||
-    rankByTeam.size !== 3 ||
-    new Set(ranks).size !== 3 ||
-    ranks.some((rank) => rank < 1 || rank > 3)
+    manualTeamRanks.length !== expectedTeams.length ||
+    rankByTeam.size !== expectedTeams.length ||
+    new Set(ranks).size !== expectedTeams.length ||
+    ranks.some((rank) => rank < 1 || rank > expectedTeams.length) ||
+    expectedTeams.some((team) => !rankByTeam.has(team))
   ) {
-    throw new Error("人工排名必须完整包含红、蓝、白三队，且第 1、2、3 名不能重复");
+    throw new Error(
+      format === "FOUR_TEAM"
+        ? "人工排名必须完整包含红、绿、蓝、白四队，且第 1、2、3、4 名不能重复"
+        : "人工排名必须完整包含红、蓝、白三队，且第 1、2、3 名不能重复"
+    );
   }
 
   return teamResults
@@ -99,7 +120,7 @@ function applyManualTeamRanks(
       return {
         ...result,
         rank,
-        seasonPointsAwarded: 4 - rank,
+        seasonPointsAwarded: getInternalPointsByRank(format, rank),
         needsManualReview: false
       };
     })
@@ -125,15 +146,22 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput)
           scoreB: game.scoreB
         }))
       : [];
+  const format = parsed.matchType === "internal" ? parsed.format : "THREE_TEAM";
+  if (parsed.matchType === "internal") {
+    const allowedTeams = new Set(getInternalTeams(format).map((team) => team.toLowerCase()));
+    if (parsed.games.some((game) => !allowedTeams.has(game.teamA) || !allowedTeams.has(game.teamB))) {
+      throw new Error("小节对阵包含当前队内赛制不支持的颜色");
+    }
+  }
   const calculatedTeamResults =
-    parsed.matchType === "internal" ? calculateTeamResults(typedGames) : [];
+    parsed.matchType === "internal" ? calculateTeamResults(typedGames, format) : [];
   const needsManualRanking = calculatedTeamResults.some((result) => result.needsManualReview);
   if (parsed.matchType === "internal" && needsManualRanking && !input.manualTeamRanks && !parsed.games.some((game) => game.events.length)) {
-    throw new TeamRankingConfirmationRequired(calculatedTeamResults);
+    throw new TeamRankingConfirmationRequired(calculatedTeamResults, format);
   }
   const confirmedTeamResults =
     needsManualRanking && input.manualTeamRanks
-      ? applyManualTeamRanks(calculatedTeamResults, input.manualTeamRanks)
+      ? applyManualTeamRanks(calculatedTeamResults, input.manualTeamRanks, format)
       : calculatedTeamResults;
 
   return prisma.$transaction(async (tx) => {
@@ -144,6 +172,9 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput)
     if (!matchDay) throw new Error("比赛日不存在");
     if (input.matchDayVersion && matchDay.updatedAt.toISOString() !== input.matchDayVersion) throw new MatchDayChanged();
     if (matchDay.type.toLowerCase() !== parsed.matchType) throw new Error("比赛类型与确认内容不一致");
+    if (parsed.matchType === "internal" && normalizeInternalFormat(matchDay.internalFormat) !== parsed.format) {
+      throw new Error("队内赛制与确认内容不一致，请重新加载比赛");
+    }
 
     const requestedAssignments = input.teamAssignments ?? (Array.isArray(matchDay.draftAssignments) ? teamAssignmentInputSchema.array().parse(matchDay.draftAssignments) : undefined);
     const requestedTrials = input.trialPlayers ?? (Array.isArray(matchDay.draftTrialPlayers) ? trialPlayersInputSchema.parse(matchDay.draftTrialPlayers) : undefined);
@@ -204,12 +235,19 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput)
           pointsEligible: true
         }));
 
+    if (parsed.matchType === "internal") {
+      const allowedTeams = new Set<string>(getInternalTeams(format));
+      if (activeAssignments.some((assignment) => !allowedTeams.has(assignment.teamColor))) {
+        throw new Error("分队名单包含当前队内赛制不支持的颜色");
+      }
+    }
+
     if (
       parsed.matchType === "internal" &&
       activeAssignments.filter((assignment) => assignment.teamColor !== "EXTERNAL").length === 0
     ) {
       throw new Error(
-        "Internal match has no team assignments, so player rank points cannot be allocated. Please fill RED/BLUE/WHITE players before confirming."
+        "Internal match has no team assignments, so player rank points cannot be allocated. Please fill the current internal format teams before confirming."
       );
     }
 
@@ -224,7 +262,7 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput)
           throw new EventConfirmationRequired(inspection.exceptions, complete ? createEventConfirmation(context) : undefined);
         }
       }
-      if (needsManualRanking && !input.manualTeamRanks) throw new TeamRankingConfirmationRequired(calculatedTeamResults);
+      if (needsManualRanking && !input.manualTeamRanks) throw new TeamRankingConfirmationRequired(calculatedTeamResults, format);
       for (const resolution of inspection.resolutions) resolutionByKey.set(resolution.key, resolution);
     }
     const exceptionConfirmedAt = new Date();
@@ -295,7 +333,7 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput)
         for (const [eventIndex, event] of game.events.entries()) {
           if (!event.scorer.playerId && !event.scorer.trialPlayerId) continue;
           const resolution = resolutionByKey.get(`${gameIndex}:${eventIndex}`)!;
-          event.team = resolution.teamColor.toLowerCase() as "red" | "blue" | "white";
+          event.team = resolution.teamColor.toLowerCase() as AiInternalTeam;
           event.needsTeamSelection = false;
           await tx.goalEvent.create({
             data: {

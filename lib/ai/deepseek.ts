@@ -5,10 +5,16 @@ import { parseResultSchema, type MatchedPlayer, type ParseResult, type ParsedGoa
 import { localParseMatch, type ParserAssignment, type ParserPlayer } from "./local-parser";
 import { isDeepSeekConfigured, requestDeepSeekJson } from "./deepseek-client";
 import { isOwnGoalText, parseEventAttribution } from "./event-attribution";
+import {
+  getInternalSchedule,
+  getInternalTeams,
+  type InternalFormat
+} from "@/lib/internal-match";
 
 export type AiParseInput = {
   rawText: string;
   matchType: "INTERNAL" | "EXTERNAL";
+  internalFormat?: InternalFormat;
   players: ParserPlayer[];
   teamAssignments: ParserAssignment[];
   trialPlayers?: TrialParticipant[];
@@ -20,7 +26,7 @@ export type AiParseOutput = {
   usedFallback: boolean;
 };
 
-type AiTeamColor = "red" | "blue" | "white" | "external";
+type AiTeamColor = "red" | "green" | "blue" | "white" | "external";
 
 type CleanGoal = {
   type: "goal" | "own_goal";
@@ -60,15 +66,6 @@ const aiRawResultSchema = z
   })
   .passthrough();
 
-const schedule = [
-  ["white", "blue"],
-  ["white", "red"],
-  ["red", "blue"],
-  ["white", "blue"],
-  ["white", "red"],
-  ["red", "blue"]
-] as const;
-
 const chineseNumbers: Record<string, number> = {
   "\u4e00": 1,
   "\u4e8c": 2,
@@ -83,6 +80,8 @@ function buildPrompt(input: AiParseInput) {
     name: player.name,
     aliases: player.aliases.map((alias) => alias.alias)
   }));
+  const format = input.internalFormat ?? "THREE_TEAM";
+  const schedule = getInternalSchedule(format);
 
   return [
     "You are a post-match football text structuring engine. Return valid JSON only.",
@@ -91,7 +90,8 @@ function buildPrompt(input: AiParseInput) {
     "{\"matchType\":\"internal\",\"games\":[{\"sectionNo\":1,\"teamA\":\"white\",\"teamB\":\"blue\",\"scoreA\":0,\"scoreB\":0,\"rawText\":\"source line\",\"goals\":[{\"scorerName\":\"name\",\"assistName\":\"name or null\",\"count\":1,\"rawText\":\"source fragment\"}]}],\"bonusPoints\":[{\"playerName\":\"name\",\"points\":1,\"reason\":\"reason\",\"rawText\":\"source fragment\"}],\"awards\":[{\"name\":\"award name\",\"playerNames\":[\"name\"],\"points\":0,\"rawText\":\"source fragment\"}],\"uncertainItems\":[]}",
     "For an external match, return this clean shape:",
     "{\"matchType\":\"external\",\"events\":[{\"team\":\"external\",\"scorerName\":\"name\",\"assistName\":\"name or null\",\"count\":1,\"rawText\":\"source fragment\"}],\"bonusPoints\":[],\"awards\":[],\"uncertainItems\":[]}",
-    "Use sectionNo 1-6 for internal games. Internal team colors must be red, blue, or white. External team color must be external.",
+    `Use sectionNo 1-6 for internal games. Internal team colors must be ${getInternalTeams(format).map((team) => team.toLowerCase()).join(", ")}. External team color must be external.`,
+    `Internal schedule: ${JSON.stringify(schedule)}. Preserve the team order and scores explicitly stated in the source text.`,
     "For ordinary internal goals the roster is the default. If the source explicitly says a player temporarily represents another team, set isGuest:true and team to the benefiting team when known. Never change the daily roster. For own goals set type:own_goal, scorerName to the player who scored into their own net, assistName:null, and team to the benefiting opponent when known. Otherwise type:goal. Do not invent a team for ambiguous substitutions; omit team and add an uncertainItem. Own goals and guest goals always require human confirmation. Preserve explicitly stated score orientation; never reverse scores to fit roster teams.",
     "Only extract facts explicitly present in the text. Do not invent goals, assists, scores, awards, or bonus points.",
     "If the text says a player gets one extra point, put it in bonusPoints with points 1.",
@@ -297,6 +297,7 @@ function colorFromUnknown(value: unknown): AiTeamColor | undefined {
   const text = readText(value).toLowerCase().replace(/\s+/g, "");
   if (!text) return undefined;
   if (["red", "r", "\u7ea2", "\u7ea2\u961f"].includes(text)) return "red";
+  if (["green", "g", "\u7eff", "\u7eff\u961f"].includes(text)) return "green";
   if (["blue", "b", "\u84dd", "\u84dd\u961f"].includes(text)) return "blue";
   if (["white", "w", "\u767d", "\u767d\u961f"].includes(text)) return "white";
   if (["external", "outside", "\u961f\u5916", "\u5916\u90e8"].includes(text)) return "external";
@@ -378,7 +379,7 @@ function normalizeGoal(rawGoal: unknown): CleanGoal | null {
   };
 }
 
-function normalizeGame(rawGame: unknown, index: number): CleanGame {
+function normalizeGame(rawGame: unknown, index: number, format: InternalFormat): CleanGame {
   const game = asRecord(rawGame) ?? {};
   const rawText = readText(game.rawText, game.text, game.description, game.line);
   const sectionNo =
@@ -388,6 +389,7 @@ function normalizeGame(rawGame: unknown, index: number): CleanGame {
     sectionFromUnknown(game.index) ??
     sectionFromUnknown(rawText) ??
     index + 1;
+  const schedule = getInternalSchedule(format);
   const scheduled = schedule[(sectionNo - 1) % schedule.length];
   const teams = asArray(game.teams);
   const teamA =
@@ -535,12 +537,13 @@ function playerMatchUncertain(rawText: string, player: MatchedPlayer) {
   };
 }
 
-function fillInternalGames(games: CleanGame[]) {
+function fillInternalGames(games: CleanGame[], format: InternalFormat = "THREE_TEAM") {
   const bySection = new Map<number, CleanGame>();
   for (const game of games) {
     if (!bySection.has(game.sectionNo)) bySection.set(game.sectionNo, game);
   }
 
+  const schedule = getInternalSchedule(format);
   return Array.from({ length: 6 }, (_, index) => {
     const sectionNo = index + 1;
     const existing = bySection.get(sectionNo);
@@ -593,8 +596,9 @@ function finalizeAiJson(parsedJson: unknown, input: AiParseInput): ParseResult {
     });
   }
 
-  const normalizedGames = fillInternalGames(asArray(raw.games).map(normalizeGame));
-  const orderedScorePattern = /[红蓝白]队?\s*(?:(?:vs|对|[-—/])\s*)?[红蓝白]队?[^\d\r\n。]{0,12}\d+\s*[:：比-]\s*\d+/i;
+  const format = input.internalFormat ?? "THREE_TEAM";
+  const normalizedGames = fillInternalGames(asArray(raw.games).map((game, index) => normalizeGame(game, index, format)), format);
+  const orderedScorePattern = /[红绿蓝白]队?\s*(?:(?:vs|对|[-—/])\s*)?[红绿蓝白]队?[^\d\r\n。]{0,12}\d+\s*[:：比-]\s*\d+/i;
   // When the source supplies team order, a roster conflict must never change the score.
   const sourceHasOrderedScores = orderedScorePattern.test(input.rawText);
   const games = normalizedGames.map((game) => {
@@ -638,6 +642,7 @@ function finalizeAiJson(parsedJson: unknown, input: AiParseInput): ParseResult {
 
   return parseResultSchema.parse({
     matchType: "internal",
+    format,
     games,
     awards,
     bonusPoints,
@@ -662,9 +667,11 @@ function emptyParseResult(input: AiParseInput): ParseResult {
     });
   }
 
+  const format = input.internalFormat ?? "THREE_TEAM";
   return parseResultSchema.parse({
     matchType: "internal",
-    games: fillInternalGames([]).map((game) => ({
+    format,
+    games: fillInternalGames([], format).map((game) => ({
       sectionNo: game.sectionNo,
       teamA: game.teamA,
       teamB: game.teamB,

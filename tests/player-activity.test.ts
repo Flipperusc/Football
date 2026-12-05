@@ -11,6 +11,21 @@ describe("player activity timeline", () => {
     expect(rows[0]).toMatchObject({ kind: "OWN_GOAL", playerId: "p1", changeLabel: "不计个人进球和助攻" });
     expect(rows[0].description).toContain("乌龙");
   });
+  it("labels four-team internal matches in the player timeline", () => {
+    const rows = buildPlayerActivities([{
+      id: "m4",
+      date: "2026-12-05T00:00:00Z",
+      type: "INTERNAL",
+      internalFormat: "FOUR_TEAM",
+      internalGames: [],
+      goalEvents: [],
+      playerPoints: [{ id: "p4", playerId: "player-4", basePoints: 4, bonusPoints: 0 }]
+    }], []);
+
+    expect(rows[0].description).toContain("队内赛（四队）球队排名积分");
+    expect(rows[0].changeLabel).toBe("积分 +4");
+  });
+
   it("builds goal, assist, point and manual adjustment reasons", () => {
     const rows = buildPlayerActivities(
       [

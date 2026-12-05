@@ -34,13 +34,14 @@ export type MatchDay = {
   seasonId: string;
   date: string;
   type: "INTERNAL" | "EXTERNAL";
+  internalFormat?: "THREE_TEAM" | "FOUR_TEAM";
   rawText?: string | null;
   parseStatus: "PENDING" | "PARSED" | "CONFIRMED" | "FAILED";
   season?: Season;
   trialPlayers?: TrialPlayer[];
   assignments?: {
     id: string;
-    teamColor: "RED" | "BLUE" | "WHITE" | "EXTERNAL";
+    teamColor: "RED" | "GREEN" | "BLUE" | "WHITE" | "EXTERNAL";
     playerId: string;
     role: "PLAYER" | "GOALKEEPER";
     isCaptain: boolean;

@@ -116,6 +116,39 @@ describe("post-match AI parsing", () => {
     expect(parsed.games[0].events[0].team).toBeUndefined();
   });
 
+  it("parses the four-team single round-robin schedule and green-team events", () => {
+    const rawText = [
+      "第一节红绿1:0宇哥进球",
+      "第二节红蓝0:0",
+      "第三节红白0:0",
+      "第四节绿蓝1:0道长助攻宇哥",
+      "第五节绿白0:0",
+      "第六节蓝白0:0"
+    ].join("\n");
+    const parsed = expectInternalParsed(localParseMatch({
+      rawText,
+      matchType: "INTERNAL",
+      internalFormat: "FOUR_TEAM",
+      players,
+      teamAssignments: [
+        { playerId: "p1", teamColor: "GREEN" },
+        { playerId: "p2", teamColor: "GREEN" }
+      ]
+    }));
+
+    expect(parsed.format).toBe("FOUR_TEAM");
+    expect(parsed.games.map((game) => [game.teamA, game.teamB])).toEqual([
+      ["red", "green"],
+      ["red", "blue"],
+      ["red", "white"],
+      ["green", "blue"],
+      ["green", "white"],
+      ["blue", "white"]
+    ]);
+    expect(parsed.games[0].events[0]).toMatchObject({ team: "green", scorer: { playerId: "p1" } });
+    expect(parsed.games[3].events[0]).toMatchObject({ team: "green", scorer: { playerId: "p1" }, assist: { playerId: "p2" } });
+  });
+
   it("keeps a player's ordinary goal separate from their own goal", () => {
     const parsed = expectInternalParsed(localParseMatch({ rawText: "第一节白蓝1:1宇哥进球，宇哥乌龙，蓝队得分", matchType: "INTERNAL", players, teamAssignments }));
     expect(parsed.games[0].events).toHaveLength(2);

@@ -8,6 +8,7 @@ import type { ColumnsType } from "antd/es/table";
 import type { MatchDay, Player, PlayerStats, Season, TeamSetting } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl, normalizeImageUrl } from "@/lib/image-url";
+import { getInternalEntryPath, getInternalMatchLabel, normalizeInternalFormat } from "@/lib/internal-match";
 
 function TeamLogoUpload({
   value,
@@ -146,7 +147,7 @@ export default function AdminDashboardPage() {
       await requestJson<{ ok: true }>(`/api/matchdays/${matchDay.id}`, {
         method: "DELETE"
       });
-      message.success(`${matchDay.date.slice(0, 10)} \u7684${matchDay.type === "INTERNAL" ? "\u961f\u5185\u8d5b" : "\u961f\u5916\u8d5b"}\u5f55\u5165\u5df2\u5220\u9664`);
+      message.success(`${matchDay.date.slice(0, 10)} \u7684${matchDay.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(matchDay.internalFormat)) : "队外赛"}\u5f55\u5165\u5df2\u5220\u9664`);
       await load(seasonId);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "\u5220\u9664\u6bd4\u8d5b\u5f55\u5165\u5931\u8d25");
@@ -184,10 +185,10 @@ export default function AdminDashboardPage() {
     },
     {
       title: "\u7c7b\u578b",
-      width: 100,
+      width: 130,
       render: (_, matchDay) => (
         <Tag color={matchDay.type === "INTERNAL" ? "blue" : "cyan"}>
-          {matchDay.type === "INTERNAL" ? "\u961f\u5185\u8d5b" : "\u961f\u5916\u8d5b"}
+          {matchDay.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(matchDay.internalFormat)) : "队外赛"}
         </Tag>
       )
     },
@@ -215,13 +216,13 @@ export default function AdminDashboardPage() {
             href={
               matchDay.parseStatus === "PARSED" || matchDay.parseStatus === "CONFIRMED"
                 ? `/matchdays/${matchDay.id}/confirm`
-                : `${matchDay.type === "INTERNAL" ? "/matchdays/internal" : "/matchdays/external"}?edit=${matchDay.id}`
+                : `${matchDay.type === "INTERNAL" ? getInternalEntryPath(normalizeInternalFormat(matchDay.internalFormat)) : "/matchdays/external"}?edit=${matchDay.id}`
             }
           >
             <Button size="small" icon={<Pencil size={15} />}>修改</Button>
           </Link>
           <Popconfirm
-            title={`确定删除 ${matchDay.date.slice(0, 10)} 的${matchDay.type === "INTERNAL" ? "队内赛" : "队外赛"}录入吗？`}
+            title={`确定删除 ${matchDay.date.slice(0, 10)} 的${matchDay.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(matchDay.internalFormat)) : "队外赛"}录入吗？`}
             description="该场的比分、进球、助攻、出勤、积分、奖项和解析记录将一并删除，且无法恢复。"
             okText="确认删除"
             cancelText="取消"
@@ -260,6 +261,11 @@ export default function AdminDashboardPage() {
           <Link href="/matchdays/internal">
             <Button type="primary" icon={<Plus size={16} />}>
               录入队内赛
+            </Button>
+          </Link>
+          <Link href="/matchdays/internal-four">
+            <Button icon={<Plus size={16} />}>
+              录入四队赛
             </Button>
           </Link>
         </div>

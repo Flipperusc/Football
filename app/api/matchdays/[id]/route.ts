@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { matchDayUpdateSchema, teamAssignmentInputSchema, trialPlayersInputSchema } from "@/lib/validations";
 import { assertTrialPlayerScope, replaceTrialPlayers } from "@/lib/server/trial-players";
 import { apiErrorResponse } from "@/lib/server/api-error";
+import { getInternalTeams, normalizeInternalFormat } from "@/lib/internal-match";
 
 export async function GET(_: Request, { params }: { params: { id: string } }) {
   const matchDay = await prisma.matchDay.findUnique({
@@ -38,6 +39,12 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   const matchDay = await prisma.$transaction(async (tx) => {
     const current = await tx.matchDay.findUniqueOrThrow({ where: { id: params.id }, include: { assignments: true } });
     if (current.type !== "INTERNAL" && trialPlayers?.length) throw new Error("队外赛不支持试训身份");
+    if (current.type === "INTERNAL" && assignments) {
+      const allowedTeams = new Set<string>(getInternalTeams(normalizeInternalFormat(current.internalFormat)));
+      if (assignments.some((assignment) => assignment.teamColor === "EXTERNAL" || !allowedTeams.has(assignment.teamColor))) {
+        throw new Error("分队名单包含当前赛制不支持的颜色");
+      }
+    }
     if (trialPlayers) await assertTrialPlayerScope(tx, params.id, trialPlayers);
     const previousAssignments = Array.isArray(current.draftAssignments) ? teamAssignmentInputSchema.array().parse(current.draftAssignments) : current.assignments;
     if (body.participantCorrections) await assertParticipantCorrections(tx, body.participantCorrections, assignments ?? previousAssignments, current.type);
