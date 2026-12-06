@@ -1,3 +1,5 @@
+import { AVERAGE_RANKING_MIN_APPEARANCES } from "@/lib/stats/ranking-eligibility";
+
 export type RankingRuleScope = "all" | "internal" | "external";
 
 export type RankingRuleDefinition = {
@@ -70,7 +72,8 @@ export const rankingRuleGroups: RankingRuleGroup[] = [
         title: "场均进球",
         description: "比较球员每次出勤平均取得的进球数。",
         calculation: "场均进球 = 总进球 ÷ 总出勤，展示到小数点后 2 位；总出勤为 0 时结果按 0 处理。",
-        eligibility: "场均进球大于 0 的球员进入榜单。"
+        eligibility: `总出勤不少于 ${AVERAGE_RANKING_MIN_APPEARANCES} 次且场均进球大于 0 的球员进入榜单。`,
+        notes: ["出勤不足时只限制榜单入榜，球员个人统计中的场均数值仍照常显示。"]
       })
     ]
   },
@@ -130,14 +133,16 @@ export const rankingRuleGroups: RankingRuleGroup[] = [
         title: "场均积分",
         description: "比较球员每次队内赛出勤平均获得的积分。",
         calculation: "场均积分 = 队内积分 ÷ 队内出勤，展示到小数点后 2 位；队内出勤为 0 时结果按 0 处理。",
-        eligibility: "场均积分大于 0 的球员进入榜单。"
+        eligibility: `队内出勤不少于 ${AVERAGE_RANKING_MIN_APPEARANCES} 次且场均积分大于 0 的球员进入榜单。`,
+        notes: ["出勤不足时只限制榜单入榜，球员个人统计中的场均数值仍照常显示。"]
       }),
       standardRule({
         key: "internal-goals-rate",
         title: "队内场均进球",
         description: "比较球员每次队内赛出勤平均取得的进球数。",
         calculation: "队内场均进球 = 队内进球 ÷ 队内出勤，展示到小数点后 2 位；队内出勤为 0 时结果按 0 处理。",
-        eligibility: "队内场均进球大于 0 的球员进入榜单。"
+        eligibility: `队内出勤不少于 ${AVERAGE_RANKING_MIN_APPEARANCES} 次且队内场均进球大于 0 的球员进入榜单。`,
+        notes: ["出勤不足时只限制榜单入榜，球员个人统计中的场均数值仍照常显示。"]
       })
     ]
   },

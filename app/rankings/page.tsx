@@ -7,6 +7,7 @@ import type { ColumnsType } from "antd/es/table";
 import { RefreshCw } from "lucide-react";
 import type { PlayerStats, Season } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
+import { AVERAGE_RANKING_MIN_APPEARANCES } from "@/lib/stats/ranking-eligibility";
 
 type RankingPayload = {
   goals: PlayerStats[];
@@ -255,6 +256,7 @@ export default function RankingsPage() {
                     { title: "场均积分", dataIndex: "pointsPerInternalAppearance" }
                   ]}
                   dataSource={rankings?.goalsPerAppearance ?? []}
+                  locale={{ emptyText: `暂无球员达到 ${AVERAGE_RANKING_MIN_APPEARANCES} 场出勤门槛` }}
                 />
               </div>
             )

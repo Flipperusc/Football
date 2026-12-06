@@ -75,6 +75,7 @@ Windows 本地快速启动入口是 `start.bat`，实际逻辑在 `scripts/start
 - `lib/server/confirm-matchday.ts`：确认比赛日入库的事务逻辑。
 - `lib/server/stats.ts`：从数据库加载已确认比赛并组装统计输入。
 - `lib/stats/calculate.ts`：核心统计纯函数，改统计规则时优先看这里。
+- `lib/stats/ranking-eligibility.ts`：场均榜单出勤门槛与范围映射。
 - `lib/validations.ts`：API 请求 Zod 校验。
 - `lib/admin-auth.ts`：后台登录 Cookie 名、账号密码和 session token。
 - `middleware.ts`：后台及管理页面的登录态拦截。
@@ -140,6 +141,8 @@ PowerShell 读取含方括号的动态路由文件时，用 `-LiteralPath`，例
 
 统计原则：
 
+- 按场均指标排序的榜单要求对应范围出勤不少于 3 次：总场均用 `totalAppearances`，队内场均用 `internalAppearances`，队外场均用 `externalAppearances`。未达标只限制榜单入榜，不修改 `PlayerStats` 中的场均字段或非榜单展示。
+- 门槛集中在 `lib/stats/ranking-eligibility.ts`，服务端榜单 API 和首页场均榜都复用该规则，不要在页面各自写死 3。
 - AI 只负责结构化赛后文本，不负责最终榜单计算。
 - 榜单必须从数据库事件重新计算，核心事件包括 `TeamAssignment`、`InternalGame`、`GoalEvent`、`TeamMatchdayResult`、`PlayerMatchdayPoint`、`Award`。
 - 不要把统计规则分散写在前端页面里。

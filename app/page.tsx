@@ -16,6 +16,11 @@ import { getDisplayImageUrl } from "@/lib/image-url";
 import { getRankingRule } from "@/lib/ranking-rules";
 import type { PlayerActivity } from "@/lib/stats/player-activity";
 import {
+  AVERAGE_RANKING_MIN_APPEARANCES,
+  filterAverageRankingCandidates,
+  getAverageRankingScope
+} from "@/lib/stats/ranking-eligibility";
+import {
   getInternalMatchLabel,
   normalizeInternalFormat,
   type InternalFormat,
@@ -61,6 +66,7 @@ type RankingDefinition = {
   metricLabel: string;
   formatter?: (value: number) => string;
   valueGetter: (row: PlayerStats) => number;
+  emptyText?: string;
 };
 
 const TEAM_NAME = "灵眸GPU";
@@ -136,7 +142,7 @@ function RankingBoard({
   const podium = definition.rows.slice(0, 3);
   const remainingRows = expanded ? definition.rows.slice(3) : definition.rows.slice(3, 10);
   if (!definition.rows.length) {
-    return <section className="public-ranking-board public-ranking-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本赛季暂无该项数据" /></section>;
+    return <section className="public-ranking-board public-ranking-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={definition.emptyText ?? "本赛季暂无该项数据"} /></section>;
   }
   return (
     <section className="public-ranking-board">
@@ -335,15 +341,18 @@ export default function PublicTeamPage() {
       formatter?: (value: number) => string
     ): RankingDefinition => {
       const rule = getRankingRule(key);
+      const averageScope = getAverageRankingScope(key);
+      const candidates = averageScope ? filterAverageRankingCandidates(stats, averageScope) : stats;
       return {
         key,
         title: rule?.title ?? title,
         description: rule?.description ?? description,
         icon,
-        rows: rankBy(stats, valueGetter),
+        rows: rankBy(candidates, valueGetter),
         valueGetter,
         metricLabel,
-        formatter
+        formatter,
+        emptyText: averageScope ? `暂无球员达到 ${AVERAGE_RANKING_MIN_APPEARANCES} 场出勤门槛` : undefined
       };
     };
 

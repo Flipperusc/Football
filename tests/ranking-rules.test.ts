@@ -42,6 +42,13 @@ describe("ranking rules", () => {
     }
   });
 
+  it("states the attendance threshold on average leaderboards", () => {
+    expect(getRankingRule("all-goals-rate")?.eligibility).toContain("总出勤不少于 3 次");
+    expect(getRankingRule("internal-points-rate")?.eligibility).toContain("队内出勤不少于 3 次");
+    expect(getRankingRule("internal-goals-rate")?.eligibility).toContain("队内出勤不少于 3 次");
+    expect(getRankingRule("internal-points")?.eligibility).not.toContain("出勤不少于");
+  });
+
   it("points the defaults to an existing internal rule", () => {
     expect(defaultRankingRuleScope).toBe("internal");
     expect(getRankingRuleGroup(defaultRankingRuleScope).rules[0].key).toBe(defaultRankingRuleKey);

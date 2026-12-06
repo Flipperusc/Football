@@ -5,6 +5,10 @@ import {
   rankPlayers
 } from "@/lib/stats/calculate";
 import { isBestDefenderAwardName } from "@/lib/stats/awards";
+import {
+  filterAverageRankingCandidates,
+  type RankingScope
+} from "@/lib/stats/ranking-eligibility";
 import type {
   AwardInput,
   GoalEventInput,
@@ -76,6 +80,17 @@ function applyStatAdjustments(
       pointsPerInternalAppearance: safeRate(row.internalSeasonPoints, row.internalAppearances)
     };
   });
+}
+
+function rankAveragePlayers(
+  stats: PlayerSeasonStats[],
+  key: "goalsPerAppearance" | "pointsPerInternalAppearance",
+  scope: RankingScope
+) {
+  const eligible = filterAverageRankingCandidates(stats, scope).filter(
+    (row) => Number(row[key]) > 0
+  );
+  return rankPlayers(eligible, key);
 }
 
 export async function loadSeasonStats(seasonId: string) {
@@ -197,8 +212,8 @@ export async function loadSeasonStats(seasonId: string) {
       internalPoints: rankPlayers(playerStats, "internalSeasonPoints"),
       goalkeepers: rankGoalkeepers(playerStats),
       bestDefenders: rankPlayers(playerStats, "bestDefenderAwards"),
-      goalsPerAppearance: rankPlayers(playerStats, "goalsPerAppearance"),
-      pointsPerInternalAppearance: rankPlayers(playerStats, "pointsPerInternalAppearance")
+      goalsPerAppearance: rankAveragePlayers(playerStats, "goalsPerAppearance", "all"),
+      pointsPerInternalAppearance: rankAveragePlayers(playerStats, "pointsPerInternalAppearance", "internal")
     }
   };
 }
