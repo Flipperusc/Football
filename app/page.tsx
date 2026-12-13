@@ -115,17 +115,37 @@ function ClubMark({ logoUrl }: { logoUrl: string }) {
   );
 }
 
-function PlayerAvatar({ player, className, showJersey }: {
+function useNearViewport<T extends HTMLElement>(priority = false) {
+  const ref = useRef<T>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (priority || seen || !ref.current) return;
+    if (!window.IntersectionObserver) {
+      setSeen(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setSeen(true);
+    }, { rootMargin: "120px 0px" });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [priority, seen]);
+  return { ref, ready: priority || seen };
+}
+
+function PlayerAvatar({ player, className, showJersey, priority }: {
   player: Pick<Player, "name" | "avatarUrl" | "jerseyNumber">;
   className: string;
   showJersey?: boolean;
+  priority?: boolean;
 }) {
-  const src = getDisplayImageUrl(player.avatarUrl);
+  const { ref, ready } = useNearViewport<HTMLSpanElement>(priority);
+  const src = getDisplayImageUrl(player.avatarUrl, showJersey ? "portrait" : "avatar");
   const [failedSrc, setFailedSrc] = useState("");
   return (
-    <span className={className} style={avatarStyle(player.name)}>
-      {src && src !== failedSrc
-        ? <img src={src} alt="" loading="lazy" onError={() => setFailedSrc(src)} />
+    <span ref={ref} className={className} style={avatarStyle(player.name)}>
+      {ready && src && src !== failedSrc
+        ? <img src={src} alt="" {...{ fetchpriority: priority ? "high" : "auto" }} onError={() => setFailedSrc(src)} />
         : <span aria-hidden="true">{avatarLabel(player.name)}</span>}
       {showJersey && player.jerseyNumber ? <small className="public-jersey">#{player.jerseyNumber}</small> : null}
     </span>
@@ -229,7 +249,7 @@ function RankingBoard({
             <li key={row.playerId}>
               <button className="public-ranking-row" type="button" onClick={() => onOpenPlayer(row.playerId)}>
                 <span className="public-rank-index">{index + 1}</span>
-                <PlayerAvatar player={row} className="public-mini-avatar" />
+                <PlayerAvatar player={row} className="public-mini-avatar" priority={index < 3} />
                 <strong className="public-rank-name">{row.name}</strong>
                 <span className="public-rank-context">
                   {metricLabel === "场" ? row.position : "出勤 " + appearances + " 场"}
@@ -292,7 +312,20 @@ function LatestMatch({ match }: { match?: PublicMatchDaySummary }) {
   );
 }
 
-function TeamGallery({ photos, onImageError }: { photos: TeamPhoto[]; onImageError: (event: React.SyntheticEvent<HTMLImageElement>) => void }) {
+function GalleryImage({ photo, index, onImageError }: {
+  photo: TeamPhoto;
+  index: number;
+  onImageError: (src: string) => void;
+}) {
+  const { ref, ready } = useNearViewport<HTMLImageElement>();
+  return (
+    <img ref={ref} src={ready ? getDisplayImageUrl(photo.imageUrl, "gallery") : undefined}
+      alt={ready ? photo.caption ?? "球队风采 " + (index + 1) : ""}
+      onError={() => onImageError(photo.imageUrl)} />
+  );
+}
+
+function TeamGallery({ photos, onImageError }: { photos: TeamPhoto[]; onImageError: (src: string) => void }) {
   const [previewPhoto, setPreviewPhoto] = useState<TeamPhoto>();
   const visiblePhotos = photos.slice(0, 7);
   return (
@@ -301,7 +334,7 @@ function TeamGallery({ photos, onImageError }: { photos: TeamPhoto[]; onImageErr
         <div className="public-gallery-grid">
           {visiblePhotos.map((photo, index) => (
             <button className={"public-gallery-item " + (index === 0 ? "public-gallery-featured" : "")} key={photo.id} type="button" onClick={() => setPreviewPhoto(photo)}>
-              <img src={getDisplayImageUrl(photo.imageUrl)} alt={photo.caption ?? "球队风采 " + (index + 1)} loading="lazy" onError={onImageError} />
+              <GalleryImage photo={photo} index={index} onImageError={onImageError} />
               {photo.caption || (index === visiblePhotos.length - 1 && photos.length > visiblePhotos.length) ? <span className="public-gallery-shade" /> : null}
               {photo.caption ? <strong>{photo.caption}</strong> : null}
               {index === visiblePhotos.length - 1 && photos.length > visiblePhotos.length ? <span className="public-gallery-more">+{photos.length - visiblePhotos.length}</span> : null}
@@ -396,12 +429,11 @@ export default function PublicTeamPage() {
   const stats = overview?.stats ?? [];
   const activities = overview?.activities ?? [];
   const matchDays = overview?.matches ?? [];
-  const teamPhotos = (overview?.photos ?? []).filter((photo) => !hiddenPhotos.includes(getDisplayImageUrl(photo.imageUrl)));
-  function hideBrokenPhoto(event: React.SyntheticEvent<HTMLImageElement>) {
-    const src = event.currentTarget.getAttribute("src");
+  const teamPhotos = (overview?.photos ?? []).filter((photo) => !hiddenPhotos.includes(photo.imageUrl));
+  function hideBrokenPhoto(src: string) {
     if (src) setHiddenPhotos((prev) => prev.includes(src) ? prev : [...prev, src]);
   }
-  const teamLogoUrl = getDisplayImageUrl(overview?.settings.logoUrl);
+  const teamLogoUrl = getDisplayImageUrl(overview?.settings.logoUrl, "logo");
   const currentSeason = seasons.find((season) => season.id === seasonId);
   const latestMatch = matchDays[0];
 
@@ -611,7 +643,11 @@ export default function PublicTeamPage() {
       <div className="club-container">
         <section className="club-banner" aria-label="球队数据中心">
           {teamPhotos[0] ? (
-            <img className="club-cover" src={getDisplayImageUrl(teamPhotos[0].imageUrl)} alt="" onError={hideBrokenPhoto} />
+            <picture style={{ display: "contents" }}>
+              <source media="(max-width: 640px)" srcSet={getDisplayImageUrl(teamPhotos[0].imageUrl, "gallery")} />
+              <img className="club-cover" {...{ fetchpriority: "high" }} src={getDisplayImageUrl(teamPhotos[0].imageUrl, "cover")}
+                alt="" onError={() => hideBrokenPhoto(teamPhotos[0].imageUrl)} />
+            </picture>
           ) : null}
           <h1>球队数据中心</h1>
           <PlayerLookup players={players} onOpenPlayer={openPlayer} />

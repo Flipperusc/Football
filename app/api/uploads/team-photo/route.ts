@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { getThumbnail } from "@/lib/server/thumbnails";
 import { writeFile } from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
@@ -39,6 +40,7 @@ export async function POST(request: Request) {
   const filepath = path.join(uploadDir, filename);
   const buffer = Buffer.from(await file.arrayBuffer());
   await writeFile(filepath, buffer);
+  await Promise.allSettled([getThumbnail(filepath, "gallery"), getThumbnail(filepath, "cover")]);
 
   return NextResponse.json({ url: `/uploads/team-photos/${filename}` }, { status: 201 });
 }

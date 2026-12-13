@@ -3,7 +3,7 @@ import type { Player } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
 
 export function PlayerAvatar({ player, large }: { player: Player; large?: boolean }) {
-  const src = getDisplayImageUrl(player.avatarUrl);
+  const src = getDisplayImageUrl(player.avatarUrl, large ? "portrait" : "avatar");
   const [broken, setBroken] = useState<string>();
   return (
     <span className={"admin-player-avatar" + (large ? " admin-player-avatar-large" : "")} aria-hidden>

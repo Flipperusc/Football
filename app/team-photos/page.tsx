@@ -226,7 +226,7 @@ export default function TeamPhotosPage() {
       title: "照片",
       width: 162,
       render: (_, photo) => (
-        <img className="team-photo-thumb" src={getDisplayImageUrl(photo.imageUrl)} alt={photo.caption ?? "球队风采"} />
+        <img className="team-photo-thumb" src={getDisplayImageUrl(photo.imageUrl, "gallery")} alt={photo.caption ?? "球队风采"} />
       )
     },
     {

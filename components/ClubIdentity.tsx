@@ -10,7 +10,7 @@ export const UpdateClubLogo = createContext<(url: string | null) => void>(() => 
 
 export function ClubIdentity({ logoUrl }: { logoUrl?: string | null }) {
   const [broken, setBroken] = useState<string>();
-  const src = getDisplayImageUrl(logoUrl);
+  const src = getDisplayImageUrl(logoUrl, "logo");
   return (
     <Link href="/" className="club-brand" aria-label="灵眸GPU 首页">
       <img width={38} height={38} src={src && src !== broken ? src : "/icon.svg"}

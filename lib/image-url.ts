@@ -20,12 +20,16 @@ export function isAllowedStoredImageUrl(value: string) {
   return value.startsWith("/uploads/") || /^https?:\/\//i.test(value);
 }
 
-export function getDisplayImageUrl(value?: string | null) {
+export const imageVariants = ["avatar", "portrait", "logo", "gallery", "cover"] as const;
+export type ImageVariant = typeof imageVariants[number];
+
+export function getDisplayImageUrl(value?: string | null, variant?: ImageVariant) {
   const normalized = normalizeImageUrl(value);
   if (!normalized) return "";
 
   if (normalized.startsWith(localUploadPrefix)) {
-    return `/api/uploads?path=${encodeURIComponent(normalized.slice(localUploadPrefix.length))}`;
+    const url = `/api/uploads?path=${encodeURIComponent(normalized.slice(localUploadPrefix.length))}`;
+    return variant ? url + "&variant=" + variant : url;
   }
 
   return normalized;
