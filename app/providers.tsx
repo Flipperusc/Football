@@ -11,13 +11,18 @@ export function Providers({ children }: { children: ReactNode }) {
       theme={{
         token: {
           colorPrimary: "#155eef",
+          colorText: "#17243b",
+          colorTextSecondary: "#536580",
+          colorBorder: "#ccd7e6",
+          colorBorderSecondary: "#e4ebf4",
+          colorLink: "#1056d9",
           borderRadius: 8,
-          fontFamily: '"Segoe UI", "Microsoft YaHei", sans-serif'
+          fontFamily: '"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
         },
         components: {
-          Card: { borderRadiusLG: 8 },
-          Button: { borderRadius: 8 },
-          Table: { headerBg: "#f1f5f9" }
+          Button: { primaryShadow: "none", defaultShadow: "none" },
+          Modal: { borderRadiusLG: 14 },
+          Table: { headerBg: "#f2f6fc", headerColor: "#40577b", rowHoverBg: "#f5f9ff", cellPaddingBlock: 13 }
         }
       }}
     >

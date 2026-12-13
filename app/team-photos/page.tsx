@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import {
+  Alert,
   App,
+  Modal,
   Button,
   Form,
   Input,
@@ -10,9 +12,9 @@ import {
   Popconfirm,
   Space,
   Switch,
-  Table,
   Upload
 } from "antd";
+import { RecordTable } from "@/components/RecordTable";
 import type { ColumnsType } from "antd/es/table";
 import { ImagePlus, Save, Trash2 } from "lucide-react";
 import type { TeamPhoto } from "@/lib/client-types";
@@ -39,6 +41,7 @@ function TeamPhotoUpload({
   value?: string;
   onChange?: (value?: string) => void;
 }) {
+  const { message } = App.useApp();
   const previewUrl = getDisplayImageUrl(value);
 
   return (
@@ -76,6 +79,9 @@ function TeamPhotoUpload({
               );
             });
         }}
+        onChange={({ file }) => {
+          if (file.status === "error") message.error(file.error?.message ?? "球队风采图片上传失败");
+        }}
         maxCount={1}
         showUploadList={false}
       >
@@ -105,6 +111,9 @@ function TeamPhotoUpload({
 export default function TeamPhotosPage() {
   const { message } = App.useApp();
   const [form] = Form.useForm<TeamPhotoFormValues>();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string>();
+  const [creating, setCreating] = useState(false);
   const [photos, setPhotos] = useState<TeamPhoto[]>([]);
   const [drafts, setDrafts] = useState<Record<string, TeamPhotoDraft>>({});
   const [loading, setLoading] = useState(false);
@@ -113,6 +122,7 @@ export default function TeamPhotosPage() {
   async function load() {
     setLoading(true);
     try {
+      setError(undefined);
       const rows = await requestJson<TeamPhoto[]>("/api/team-photos?all=1");
       setPhotos(rows);
       setDrafts(
@@ -127,10 +137,8 @@ export default function TeamPhotosPage() {
           ])
         )
       );
-      form.setFieldsValue({
-        sortOrder: rows.length + 1,
-        isActive: true
-      });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "照片加载失败");
     } finally {
       setLoading(false);
     }
@@ -141,18 +149,27 @@ export default function TeamPhotosPage() {
   }, []);
 
   async function createPhoto(values: TeamPhotoFormValues) {
-    await requestJson<TeamPhoto>("/api/team-photos", {
-      method: "POST",
-      body: JSON.stringify({
-        imageUrl: normalizeImageUrl(values.imageUrl),
-        caption: values.caption?.trim() || null,
-        sortOrder: values.sortOrder ?? photos.length + 1,
-        isActive: values.isActive ?? true
-      })
-    });
-    message.success("已保存球队风采照片");
-    form.resetFields();
-    await load();
+    setCreating(true);
+    try {
+      await requestJson<TeamPhoto>("/api/team-photos", {
+        method: "POST",
+        body: JSON.stringify({
+          imageUrl: normalizeImageUrl(values.imageUrl),
+          caption: values.caption?.trim() || null,
+          sortOrder: values.sortOrder ?? photos.length + 1,
+          isActive: values.isActive ?? true
+        })
+      });
+      message.success("已保存球队风采照片");
+      setOpen(false);
+      form.resetFields();
+      form.setFieldsValue({ sortOrder: photos.length + 2, isActive: true });
+      await load();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "添加照片失败");
+    } finally {
+      setCreating(false);
+    }
   }
 
   function updateDraft(id: string, patch: Partial<TeamPhotoDraft>) {
@@ -189,6 +206,8 @@ export default function TeamPhotosPage() {
       });
       message.success("已更新球队风采照片");
       await load();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "保存照片失败");
     } finally {
       setSavingId(undefined);
     }
@@ -205,7 +224,7 @@ export default function TeamPhotosPage() {
   const columns: ColumnsType<TeamPhoto> = [
     {
       title: "照片",
-      width: 140,
+      width: 162,
       render: (_, photo) => (
         <img className="team-photo-thumb" src={getDisplayImageUrl(photo.imageUrl)} alt={photo.caption ?? "球队风采"} />
       )
@@ -215,6 +234,7 @@ export default function TeamPhotosPage() {
       render: (_, photo) => (
         <Input
           value={drafts[photo.id]?.caption ?? ""}
+          aria-label="展示文案"
           maxLength={100}
           placeholder="例如：7.5 队内赛合影"
           onChange={(event) => updateDraft(photo.id, { caption: event.target.value })}
@@ -226,6 +246,7 @@ export default function TeamPhotosPage() {
       width: 120,
       render: (_, photo) => (
         <InputNumber
+          aria-label="排序"
           value={drafts[photo.id]?.sortOrder ?? 0}
           style={{ width: "100%" }}
           onChange={(value) => updateDraft(photo.id, { sortOrder: Number(value ?? 0) })}
@@ -237,6 +258,7 @@ export default function TeamPhotosPage() {
       width: 120,
       render: (_, photo) => (
         <Switch
+          aria-label="前台展示"
           checked={drafts[photo.id]?.isActive ?? true}
           checkedChildren="展示"
           unCheckedChildren="隐藏"
@@ -250,15 +272,16 @@ export default function TeamPhotosPage() {
       render: (_, photo) => (
         <Space>
           <Button
-            type="primary"
+            type="default"
             icon={<Save size={16} />}
             loading={savingId === photo.id}
             onClick={() => savePhoto(photo)}
           >
             保存
           </Button>
-          <Popconfirm title="确定删除这张照片？" onConfirm={() => deletePhoto(photo)}>
-            <Button danger icon={<Trash2 size={16} />} />
+          <Popconfirm title="确定删除这张照片？" description={photo.caption || "删除后将从首页移除。"}
+            okButtonProps={{ danger: true }} onConfirm={() => deletePhoto(photo).catch((error) => message.error(error.message))}>
+            <Button type="text" danger aria-label="删除照片" icon={<Trash2 size={16} />} />
           </Popconfirm>
         </Space>
       )
@@ -268,18 +291,15 @@ export default function TeamPhotosPage() {
   return (
     <>
       <div className="page-title">
-        <div>
-          <h1>球队风采</h1>
-          <p>上传球队照片，维护前台右侧“球队风采”栏目展示内容。</p>
-        </div>
+        <h1>球队风采</h1>
+        <Button type="primary" icon={<ImagePlus size={16} />} disabled={loading} onClick={() => setOpen(true)}>新增照片</Button>
       </div>
-
-      <div className="section-panel">
+      <Modal title="新增照片" width={620} open={open} footer={null} onCancel={() => setOpen(false)}>
         <Form
           form={form}
           layout="vertical"
           onFinish={createPhoto}
-          initialValues={{ isActive: true, sortOrder: 1 }}
+          initialValues={{ isActive: true, sortOrder: photos.length + 1 }}
         >
           <Form.Item name="imageUrl" label="照片" rules={[{ required: true, message: "请先上传照片" }]}>
             <TeamPhotoUpload />
@@ -295,20 +315,26 @@ export default function TeamPhotosPage() {
               <Switch checkedChildren="展示" unCheckedChildren="隐藏" />
             </Form.Item>
           </div>
-          <Button type="primary" htmlType="submit" icon={<ImagePlus size={16} />}>
-            新增照片
+          <Button loading={creating} type="primary" htmlType="submit" icon={<ImagePlus size={16} />}>
+            保存照片
           </Button>
         </Form>
-      </div>
+      </Modal>
 
       <div className="section-panel">
-        <Table
-          rowKey="id"
+        <div className="panel-heading">
+          <h2>照片列表</h2>
+          <span className="muted">共 {photos.length} 张，首页展示 {photos.filter((photo) => photo.isActive).length} 张</span>
+        </div>
+        {error && <Alert type="error" showIcon message={error} action={<Button onClick={load}>重试</Button>} />}
+        <RecordTable
+          rowKey="id" className="photos-list"
           loading={loading}
           columns={columns}
           dataSource={photos}
           scroll={{ x: 900 }}
-          pagination={{ pageSize: 8 }}
+          pagination={{ pageSize: 8, hideOnSinglePage: true }}
+          locale={{ emptyText: error ? "照片加载失败" : "还没有球队照片" }}
         />
       </div>
     </>

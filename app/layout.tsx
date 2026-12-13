@@ -1,5 +1,7 @@
 import "antd/dist/reset.css";
 import "./globals.css";
+import "./admin.css";
+import "./report.css";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/AppShell";

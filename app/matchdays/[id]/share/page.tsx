@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
-import { App, Alert, Button, Empty, Spin, Tag } from "antd";
-import { ArrowLeft, Download, RefreshCw, Share2, Trophy } from "lucide-react";
+import { App, Alert, Button, Empty, Spin } from "antd";
+import { Download, RefreshCw, Share2 } from "lucide-react";
+import { TeamKit } from "@/components/ClubIdentity";
 import { toPng } from "html-to-image";
 import { requestJson } from "@/lib/client-types";
 import type { StoredGoalAttribution } from "@/lib/match-events";
@@ -12,7 +12,6 @@ import { shareEventText } from "@/lib/stats/share-events";
 import {
   getInternalMatchLabel,
   getInternalTeams,
-  internalTeamLabels,
   normalizeInternalFormat,
   type InternalFormat,
   type InternalTeamColor
@@ -57,18 +56,35 @@ type ShareMatchDay = {
   }[];
 };
 
-const teamLabels: Record<InternalTeamColor, string> = {
-  RED: "红",
-  GREEN: "绿",
-  BLUE: "蓝",
-  WHITE: "白"
-};
-const teamClassNames: Record<InternalTeamColor, string> = {
-  RED: "share-team-red",
-  GREEN: "share-team-green",
-  BLUE: "share-team-blue",
-  WHITE: "share-team-white"
-};
+const eventKinds = [
+  { key: "NORMAL", label: "进球" },
+  { key: "ASSIST", label: "助攻" },
+  { key: "OWN_GOAL", label: "乌龙" }
+] as const;
+
+type Game = ShareMatchDay["internalGames"][number];
+
+function SectionReport({ match, game }: { match: ShareMatchDay; game: Game }) {
+  return (
+    <article className="section-report">
+      <h3>第 {game.sectionNo} 节</h3>
+      <div className="section-score">
+        <TeamKit team={game.teamA} />
+        <strong>{game.scoreA} <span>∶</span> {game.scoreB}</strong>
+        <TeamKit team={game.teamB} />
+      </div>
+      <dl>
+        {eventKinds.map(({ key, label }) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>{shareEventText(game, game.teamA, match.goalEvents, key)}</dd>
+            <dd>{shareEventText(game, game.teamB, match.goalEvents, key)}</dd>
+          </div>
+        ))}
+      </dl>
+    </article>
+  );
+}
 
 function teamScore(game: ShareMatchDay["internalGames"][number], teamColor: InternalTeamColor) {
   if (game.teamA === teamColor) return game.scoreA;
@@ -81,7 +97,8 @@ export default function MatchDaySharePage() {
   const { message } = App.useApp();
   const cardRef = useRef<HTMLDivElement>(null);
   const [matchDay, setMatchDay] = useState<ShareMatchDay>();
-  const [loading, setLoading] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [loadError, setLoadError] = useState<string>();
 
@@ -91,6 +108,7 @@ export default function MatchDaySharePage() {
       setLoadError(undefined);
       setMatchDay(await requestJson<ShareMatchDay>("/api/public/matchdays/" + params.id));
     } catch (error) {
+      setMatchDay(undefined);
       setLoadError(error instanceof Error ? error.message : "加载赛后战报失败");
     } finally {
       setLoading(false);
@@ -103,6 +121,16 @@ export default function MatchDaySharePage() {
 
   const internalFormat = normalizeInternalFormat(matchDay?.internalFormat);
   const teams = getInternalTeams(internalFormat);
+  const four = internalFormat === "FOUR_TEAM";
+  const reportReady = matchDay?.type === "INTERNAL" && matchDay.internalGames.length > 0;
+
+  useEffect(() => {
+    const query = window.matchMedia(four ? "(max-width: 1231px)" : "(max-width: 991px)");
+    function syncLayout() { setCompact(query.matches); }
+    syncLayout();
+    query.addEventListener("change", syncLayout);
+    return () => query.removeEventListener("change", syncLayout);
+  }, [four]);
   const matchLabel = getInternalMatchLabel(internalFormat);
   const resultPoints = useMemo(
     () => new Map((matchDay?.teamResults ?? []).map((result) => [result.teamColor, result.matchPoints])),
@@ -111,17 +139,20 @@ export default function MatchDaySharePage() {
   const leaderPoints = Math.max(...Array.from(resultPoints.values()), 0);
 
   async function downloadImage() {
-    if (!cardRef.current || !matchDay) return;
+    if (!reportReady || !matchDay || exporting) return;
     setExporting(true);
     try {
       await document.fonts.ready;
+      // Let the offscreen, full-width comparison table mount on small screens.
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const card = cardRef.current;
+      if (!card) throw new Error("战报尚未就绪");
       const exportWidth = Math.ceil(
         Math.max(card.scrollWidth, card.getBoundingClientRect().width)
-      ) + 8;
+      );
       const exportHeight = Math.ceil(
         Math.max(card.scrollHeight, card.getBoundingClientRect().height)
-      ) + 2;
+      );
       const dataUrl = await toPng(card, {
         backgroundColor: "#ffffff",
         cacheBust: true,
@@ -167,107 +198,118 @@ export default function MatchDaySharePage() {
   }
 
   return (
-    <main className="public-share-page">
-      <header className="public-share-topbar">
-        <Link className="public-brand" href="/">
-          <span className="public-brand-mark"><Trophy size={20} /></span>
-          <span><strong>灵眸GPU</strong><small>FOOTBALL CLUB</small></span>
-        </Link>
-        <Link href="/"><Button type="text" icon={<ArrowLeft size={16} />}>返回球队首页</Button></Link>
-      </header>
-
-      <section className="public-share-intro">
-        <div>
-          <span className="public-eyebrow">MATCH REPORT</span>
-          <h1>赛后战报</h1>
-        </div>
-        <div className="public-share-actions">
-          <Button icon={<RefreshCw size={16} />} onClick={load} loading={loading}>刷新</Button>
-          <Button icon={<Share2 size={16} />} onClick={shareLink} disabled={!matchDay}>分享链接</Button>
-          <Button type="primary" icon={<Download size={16} />} onClick={downloadImage} loading={exporting} disabled={!matchDay}>
+    <main className="report-width">
+      <div className="report-controls">
+        <h1>赛后战报</h1>
+        <div className="report-actions">
+          <Button icon={<RefreshCw size={16} />} onClick={load} loading={loading} disabled={exporting}>刷新</Button>
+          <Button icon={<Share2 size={16} />} onClick={shareLink} disabled={!reportReady || loading}>分享链接</Button>
+          <Button type="primary" icon={<Download size={16} />} onClick={downloadImage} loading={exporting} disabled={!reportReady || loading}>
             下载高清图片
           </Button>
         </div>
-      </section>
+      </div>
 
-      {loadError ? <Alert type="error" showIcon message="无法查看战报" description={loadError} /> : null}
-
-      <Spin spinning={loading}>
-        {!matchDay && !loadError ? (
-          <div className="public-share-empty"><Empty description="正在加载赛后战报" /></div>
-        ) : matchDay?.type !== "INTERNAL" ? (
-          <div className="public-share-empty"><Empty description="队外赛暂不生成赛后战报" /></div>
-        ) : matchDay ? (
+      {loadError ? <Alert type="error" showIcon message="无法查看战报" description={loadError} /> :
+        loading ? <div className="report-empty"><Spin /></div> :
+        !reportReady || !matchDay ? (
+          <div className="report-empty">
+            <Empty description={matchDay?.type === "EXTERNAL" ? "队外赛暂不生成赛后战报" : "本场暂无小节记录"} />
+          </div>
+        ) : (
           <>
-            <div className="public-share-meta">
-              <Tag color="blue">{matchDay.season?.name ?? "队内赛"}</Tag>
-              <span>{matchDay.date.slice(0, 10)}</span>
-              <span>点击“下载高清图片”即可保存分享</span>
-            </div>
-
-            <div className="share-shot-wrap">
-              <div className={"share-card" + (internalFormat === "FOUR_TEAM" ? " is-four-team" : "")} ref={cardRef}>
-                <div className="share-brand-header">
-                  <div className="share-brand-mark"><Trophy size={24} /></div>
-                  <div><strong>灵眸GPU</strong><span>FOOTBALL CLUB · MATCH REPORT</span></div>
-                </div>
-                <div className="share-title">
-                  <div><span>{matchLabel}</span><strong>赛后战报</strong></div>
+            {compact && (
+              <section className="match-sections">
+                <div className="report-cover">
                   <time>{matchDay.date.slice(0, 10)}</time>
+                  <h2>{matchLabel}</h2>
+                  <span>{matchDay.season?.name}</span>
                 </div>
-                <table className="match-share-table">
-                  <thead>
-                    <tr>
-                      <th className="share-section-head">节次</th>
-                      {teams.map((team) => <th className={teamClassNames[team]} colSpan={4} key={team}>{teamLabels[team]}队</th>)}
-                    </tr>
-                    <tr>
-                      <th className="share-section-head" />
-                      {teams.map((team) => <FragmentHeader key={team} />)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {matchDay.internalGames.map((game) => (
-                      <tr key={game.id}>
-                        <th>第{game.sectionNo}节</th>
+                <div className="report-standings">
+                  <h3>比赛积分</h3>
+                  <div>
+                    {teams.map((team) => (
+                      <div data-team={team} key={team}>
+                        <TeamKit team={team} />
+                        <strong>{resultPoints.get(team) ?? 0}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                {matchDay.internalGames.map((game) => <SectionReport match={matchDay} game={game} key={game.id} />)}
+              </section>
+            )}
+            {(!compact || exporting) && (
+              <div className={compact ? "report-offscreen" : undefined} aria-hidden={compact}>
+                <div className={four ? "share-card is-four-team" : "share-card"} ref={cardRef}>
+                  <div className="report-cover">
+                    <div>
+                      <span>灵眸GPU　/　{matchDay.season?.name ?? "足球俱乐部"}</span>
+                      <h2>{matchLabel} · 赛后战报</h2>
+                    </div>
+                    <time>{matchDay.date.slice(0, 10)}</time>
+                  </div>
+                  <table className="match-share-table">
+                    <colgroup><col style={{ width: 72 }} /></colgroup>
+                    {teams.map((team) => (
+                      <colgroup key={team}>
+                        <col style={{ width: 46 }} /><col /><col /><col />
+                      </colgroup>
+                    ))}
+                    <thead>
+                      <tr>
+                        <th rowSpan={2} scope="col" className="share-section-head">节次</th>
                         {teams.map((team) => (
-                          <FragmentCells
-                            key={game.id + "-" + team}
-                            score={teamScore(game, team)}
-                            goals={shareEventText(game, team, matchDay.goalEvents, "NORMAL")}
-                            ownGoals={shareEventText(game, team, matchDay.goalEvents, "OWN_GOAL")}
-                            assists={shareEventText(game, team, matchDay.goalEvents, "ASSIST")}
-                            highlight={teamScore(game, team) !== null && teamScore(game, team) !== 0}
-                          />
+                          <th scope="colgroup" data-team={team} colSpan={4} key={team}><TeamKit team={team} /></th>
                         ))}
                       </tr>
-                    ))}
-                    <tr className="share-points-row">
-                      <th>积分</th>
-                      {teams.map((team) => {
-                        const points = resultPoints.get(team) ?? 0;
-                        return <td colSpan={4} key={team} className={points === leaderPoints ? "share-leading-points" : undefined}>{points}</td>;
-                      })}
-                    </tr>
-                  </tbody>
-                </table>
-                <div className="share-footer-note">
-                  {matchDay.goalEvents.some((event) => event.kind === "OWN_GOAL") ? "乌龙球计入得分队比分，不计个人进球和助攻。" : ""}
-                  数据由灵眸GPU球队数据中心生成
+                      <tr>
+                        {teams.map((team) => <FragmentHeader key={team} />)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {matchDay.internalGames.map((game) => (
+                        <tr key={game.id}>
+                          <th scope="row">第{game.sectionNo}节</th>
+                          {teams.map((team) => (
+                            <TeamEvents key={team} game={game} team={team} match={matchDay} />
+                          ))}
+                        </tr>
+                      ))}
+                      <tr className="share-points-row">
+                        <th scope="row">积分</th>
+                        {teams.map((team) => {
+                          const points = resultPoints.get(team) ?? 0;
+                          return <td colSpan={4} key={team} className={points === leaderPoints ? "share-leading-points" : undefined}>{points}</td>;
+                        })}
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div className="share-footer-note">
+                    <span>{matchDay.goalEvents.some((event) => event.kind === "OWN_GOAL") && "乌龙球计入受益队比分，不计个人进球和助攻。"}</span>
+                    <strong>灵眸GPU · 球队数据中心</strong>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </>
-        ) : null}
-      </Spin>
+        )}
     </main>
   );
 }
 
 function FragmentHeader() {
-  return <><th>比分</th><th>进球</th><th>助攻</th><th>乌龙</th></>;
+  return <><th scope="col">比分</th>{eventKinds.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}</>;
 }
 
-function FragmentCells({ score, goals, assists, ownGoals, highlight }: { score: number | null; goals: string; assists: string; ownGoals: string; highlight: boolean }) {
-  return <><td className={highlight ? "share-goal-highlight" : undefined}>{score ?? "—"}</td><td>{goals}</td><td>{assists}</td><td>{ownGoals}</td></>;
+function TeamEvents({ match, game, team }: { match: ShareMatchDay; game: Game; team: InternalTeamColor }) {
+  const score = teamScore(game, team);
+  return (
+    <>
+      <td className={score ? "share-goal-highlight" : "share-score"}>{score ?? "—"}</td>
+      {eventKinds.map(({ key }) => (
+        <td key={key}>{score === null ? "—" : shareEventText(game, team, match.goalEvents, key)}</td>
+      ))}
+    </>
+  );
 }

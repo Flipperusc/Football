@@ -4,6 +4,7 @@ if (process.env.E2E_ACTIVE !== "1") throw new Error("Run pnpm test:e2e so tests 
 const baseURL = "http://127.0.0.1:3109";
 export default defineConfig({
   testDir: "./e2e",
+  outputDir: ".test-state/playwright",
   fullyParallel: false,
   workers: 1,
   timeout: 120_000,

@@ -1,59 +1,50 @@
 "use client";
 
 import {
-  BarChart3,
-  CalendarRange,
-  ClipboardCheck,
-  ClipboardPlus,
-  Home,
-  Images,
-  Trophy,
-  Users
+  ArrowUpRight, CalendarRange, ClipboardCheck, Columns3, Grid2X2, Images, Info,
+  LayoutDashboard, Menu, Trophy, Users
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Alert, Button, Layout, Menu } from "antd";
-import {
-  AI_AVAILABILITY_EVENT,
-  type AiAvailabilityEventDetail
-} from "@/lib/client-types";
+import { Button, Drawer, Popover } from "antd";
+import { ClubIdentity, UpdateClubLogo } from "./ClubIdentity";
+import { requestJson, type TeamSetting, AI_AVAILABILITY_EVENT, type AiAvailabilityEventDetail } from "@/lib/client-types";
 
-const { Sider, Content } = Layout;
-
-const items = [
-  { key: "/admin", icon: <Home size={18} />, label: <Link href="/admin">控制台</Link> },
-  { key: "/players", icon: <Users size={18} />, label: <Link href="/players">球员</Link> },
-  { key: "/seasons", icon: <CalendarRange size={18} />, label: <Link href="/seasons">赛季</Link> },
-  {
-    key: "/matchdays/internal",
-    icon: <ClipboardPlus size={18} />,
-    label: <Link href="/matchdays/internal">队内赛录入</Link>
-  },
-  {
-    key: "/matchdays/internal-four",
-    icon: <ClipboardPlus size={18} />,
-    label: <Link href="/matchdays/internal-four">队内四队录入</Link>
-  },
-  {
-    key: "/matchdays/external",
-    icon: <ClipboardCheck size={18} />,
-    label: <Link href="/matchdays/external">队外赛录入</Link>
-  },
-  { key: "/team-photos", icon: <Images size={18} />, label: <Link href="/team-photos">球队风采</Link> },
-  { key: "/rankings", icon: <Trophy size={18} />, label: <Link href="/rankings">榜单</Link> }
+const navigation = [
+  { title: "工作台", items: [
+    { href: "/admin", icon: LayoutDashboard, label: "控制台" }
+  ] },
+  { title: "比赛管理", items: [
+    { href: "/matchdays/internal", icon: Columns3, label: "三队赛录入" },
+    { href: "/matchdays/internal-four", icon: Grid2X2, label: "四队赛录入" },
+    { href: "/matchdays/external", icon: ClipboardCheck, label: "队外赛录入" }
+  ] },
+  { title: "球队资料", items: [
+    { href: "/players", icon: Users, label: "球员管理" },
+    { href: "/seasons", icon: CalendarRange, label: "赛季管理" },
+    { href: "/team-photos", icon: Images, label: "球队风采" }
+  ] },
+  { title: "数据统计", items: [
+    { href: "/rankings", icon: Trophy, label: "赛季榜单" }
+  ] }
 ];
 
-function selectedKey(pathname: string) {
-  if (pathname.startsWith("/admin")) return "/admin";
-  if (pathname.startsWith("/players")) return "/players";
-  if (pathname.startsWith("/seasons")) return "/seasons";
-  if (pathname.startsWith("/matchdays/internal-four")) return "/matchdays/internal-four";
-  if (pathname.startsWith("/matchdays/internal")) return "/matchdays/internal";
-  if (pathname.startsWith("/matchdays/external")) return "/matchdays/external";
-  if (pathname.startsWith("/team-photos")) return "/team-photos";
-  if (pathname.startsWith("/rankings")) return "/rankings";
-  return "/admin";
+function Navigation({ active, close }: { active?: string; close?: () => void }) {
+  return (
+    <nav className="admin-nav" aria-label="后台导航">
+      {navigation.map(({ title, items }) => (
+        <div key={title}>
+          <strong>{title}</strong>
+          {items.map(({ href, label, icon: Icon }) => (
+            <Link key={href} href={href} aria-current={active === href ? "page" : undefined} onClick={close}>
+              <Icon size={18} aria-hidden />{label}
+            </Link>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
 }
 
 export function AppShell({
@@ -63,7 +54,10 @@ export function AppShell({
   children: ReactNode;
   aiConfigured: boolean;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const pathname = usePathname();
+  const [logoUrl, setLogoUrl] = useState<string | null>();
+  const publicPage = pathname === "/" || /^\/matchdays\/[^/]+\/share$/.test(pathname);
   const [aiAvailable, setAiAvailable] = useState(aiConfigured);
 
   useEffect(() => {
@@ -78,36 +72,59 @@ export function AppShell({
     return () => window.removeEventListener(AI_AVAILABILITY_EVENT, handleAiAvailability);
   }, []);
 
-  if (pathname === "/" || /^\/matchdays\/[^/]+\/share$/.test(pathname)) {
+  useEffect(() => {
+    // The dashboard already loads settings together with the club totals.
+    if (publicPage || pathname === "/admin" || logoUrl !== undefined) return;
+    let current = true;
+    requestJson<TeamSetting>("/api/team-settings")
+      .then((settings) => { if (current) setLogoUrl(settings.logoUrl ?? null); })
+      .catch(() => { if (current) setLogoUrl(null); });
+    return () => { current = false; };
+  }, [publicPage, pathname, logoUrl]);
+
+  if (publicPage) {
     return <>{children}</>;
   }
 
+  const active = navigation.flatMap(({ items }) => items)
+    .find(({ href }) => pathname === href || pathname.startsWith(href + "/"));
+  const location = pathname.endsWith("/confirm") ? "比赛确认"
+    : pathname.startsWith("/players/") ? "球员详情" : active?.label;
+
   return (
-    <Layout className="app-layout">
-      <Sider width={232} theme="light" breakpoint="lg" collapsedWidth={0} className="app-sidebar">
-        <div className="app-logo">
-          <BarChart3 size={18} />
-          <span style={{ marginLeft: 8 }}>Football Stats</span>
-        </div>
-        <Menu mode="inline" selectedKeys={[selectedKey(pathname)]} items={items} />
-      </Sider>
-      <Content className="app-content">
-        <div className="app-top-actions">
-          <Link href="/">
-            <Button icon={<Home size={16} />}>返回前台</Button>
-          </Link>
-        </div>
-        {!aiAvailable ? (
-          <Alert
-            className="ai-unavailable-alert"
-            type="warning"
-            showIcon
-            message="服务器未配置 DeepSeek API Key"
-            description="当前未配置 Key，系统使用本地规则解析，识别结果可能不完整，请重点人工确认。生产环境配置 Key 后，DeepSeek 运行失败会直接显示明确错误，不会静默切换规则解析。"
-          />
-        ) : null}
-        {children}
-      </Content>
-    </Layout>
+    <div className="admin-layout">
+      <aside className="admin-sidebar">
+        <ClubIdentity logoUrl={logoUrl} />
+        <Navigation active={active?.href} />
+      </aside>
+      <Drawer
+        title={<ClubIdentity logoUrl={logoUrl} />} placement="left" width={272} open={menuOpen}
+        onClose={() => setMenuOpen(false)} styles={{ body: { padding: 0 } }}
+      >
+        <Navigation active={active?.href} close={() => setMenuOpen(false)} />
+      </Drawer>
+      <div className="admin-workspace">
+        <header className="admin-bar">
+          <Button type="text" className="admin-menu" aria-label="打开后台导航"
+            icon={<Menu size={21} />} onClick={() => setMenuOpen(true)} />
+          <span className="admin-path"><Link href="/admin">球队后台</Link> / </span>
+          <strong>{location}</strong>
+          <div className="admin-tools">
+            {!aiAvailable && (
+              <Popover
+                trigger="click" title="服务器未配置 DeepSeek API Key"
+                content={<div className="parser-info">当前使用本地规则解析，识别结果可能不完整，请逐项核对。配置 Key 后，DeepSeek 运行失败时会直接显示错误。</div>}
+              >
+                <button className="parser-status" type="button"><Info size={15} />本地解析</button>
+              </Popover>
+            )}
+            <Link href="/">返回前台 <ArrowUpRight size={16} /></Link>
+          </div>
+        </header>
+        <main className="admin-content">
+          <UpdateClubLogo.Provider value={setLogoUrl}>{children}</UpdateClubLogo.Provider>
+        </main>
+      </div>
+    </div>
   );
 }

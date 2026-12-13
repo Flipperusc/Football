@@ -1,0 +1,14 @@
+import { useState } from "react";
+import type { Player } from "@/lib/client-types";
+import { getDisplayImageUrl } from "@/lib/image-url";
+
+export function PlayerAvatar({ player, large }: { player: Player; large?: boolean }) {
+  const src = getDisplayImageUrl(player.avatarUrl);
+  const [broken, setBroken] = useState<string>();
+  return (
+    <span className={"admin-player-avatar" + (large ? " admin-player-avatar-large" : "")} aria-hidden>
+      {src && broken !== src ? <img src={src} alt="" onError={() => setBroken(src)} />
+        : Array.from(player.name.trim()).slice(0, 2).join("") || "球"}
+    </span>
+  );
+}

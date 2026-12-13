@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { App, Button, Empty, Popconfirm, Select, Space, Table, Tag, Upload } from "antd";
-import { ImagePlus, Pencil, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Alert, App, Button, Empty, Popconfirm, Select, Space, Table, Tag, Upload } from "antd";
+import { ArrowUpRight, CalendarRange, CheckCheck, ClipboardList, ImagePlus, Pencil, Plus, Users, RefreshCw, Save, Trash2 } from "lucide-react";
+import { UpdateClubLogo } from "@/components/ClubIdentity";
+import { RecordTable } from "@/components/RecordTable";
 import type { ColumnsType } from "antd/es/table";
 import type { MatchDay, Player, PlayerStats, Season, TeamSetting } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
@@ -17,6 +19,7 @@ function TeamLogoUpload({
   value?: string;
   onChange?: (value?: string) => void;
 }) {
+  const { message } = App.useApp();
   const previewUrl = getDisplayImageUrl(value);
 
   return (
@@ -49,6 +52,9 @@ function TeamLogoUpload({
               options.onError?.(error instanceof Error ? error : new Error("球队 Logo 上传失败"));
             });
         }}
+        onChange={({ file }) => {
+          if (file.status === "error") message.error(file.error?.message ?? "球队 Logo 上传失败");
+        }}
         maxCount={1}
         showUploadList={false}
       >
@@ -79,9 +85,13 @@ export default function AdminDashboardPage() {
   const [deletingMatchDayId, setDeletingMatchDayId] = useState<string>();
   const [stats, setStats] = useState<PlayerStats[]>([]);
   const [seasonId, setSeasonId] = useState<string>();
+  const updateClubLogo = useContext(UpdateClubLogo);
   const [logoDraft, setLogoDraft] = useState<string>();
   const [logoSaving, setLogoSaving] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsError, setStatsError] = useState<string>();
+  const [refresh, setRefresh] = useState(0);
   const [loadError, setLoadError] = useState<string>();
 
   async function load(nextSeasonId?: string) {
@@ -98,17 +108,14 @@ export default function AdminDashboardPage() {
       setSeasons(seasonRows);
       setMatchDays(matchRows);
       setLogoDraft(settings.logoUrl ?? undefined);
+      updateClubLogo(settings.logoUrl ?? null);
       const active =
         nextSeasonId ??
         seasonId ??
         seasonRows.find((season) => season.status === "ACTIVE")?.id ??
         seasonRows[0]?.id;
       setSeasonId(active);
-      if (active) {
-        setStats(await requestJson<PlayerStats[]>(`/api/stats/season/${active}/players`));
-      } else {
-        setStats([]);
-      }
+      setRefresh((n) => n + 1);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "加载控制台数据失败");
     } finally {
@@ -121,9 +128,17 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
+    setStats([]);
+    setStatsError(undefined);
     if (!seasonId) return;
-    void requestJson<PlayerStats[]>(`/api/stats/season/${seasonId}/players`).then(setStats);
-  }, [seasonId]);
+    let current = true;
+    setStatsLoading(true);
+    requestJson<PlayerStats[]>(`/api/stats/season/${seasonId}/players`)
+      .then((rows) => { if (current) setStats(rows); })
+      .catch((error) => { if (current) setStatsError(error.message); })
+      .finally(() => { if (current) setStatsLoading(false); });
+    return () => { current = false; };
+  }, [seasonId, refresh]);
 
   async function saveTeamLogo() {
     setLogoSaving(true);
@@ -133,6 +148,7 @@ export default function AdminDashboardPage() {
         body: JSON.stringify({ logoUrl: normalizeImageUrl(logoDraft) || null })
       });
       setLogoDraft(settings.logoUrl ?? undefined);
+      updateClubLogo(settings.logoUrl ?? null);
       message.success("球队 Logo 已保存并同步到首页");
     } catch (error) {
       message.error(error instanceof Error ? error.message : "球队 Logo 保存失败");
@@ -147,10 +163,10 @@ export default function AdminDashboardPage() {
       await requestJson<{ ok: true }>(`/api/matchdays/${matchDay.id}`, {
         method: "DELETE"
       });
-      message.success(`${matchDay.date.slice(0, 10)} \u7684${matchDay.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(matchDay.internalFormat)) : "队外赛"}\u5f55\u5165\u5df2\u5220\u9664`);
+      message.success(`${matchDay.date.slice(0, 10)} 的${matchDay.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(matchDay.internalFormat)) : "队外赛"}录入已删除`);
       await load(seasonId);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "\u5220\u9664\u6bd4\u8d5b\u5f55\u5165\u5931\u8d25");
+      message.error(error instanceof Error ? error.message : "删除比赛录入失败");
     } finally {
       setDeletingMatchDayId(undefined);
     }
@@ -163,28 +179,29 @@ export default function AdminDashboardPage() {
 
   const topScorers = [...stats].sort((a, b) => b.totalGoals - a.totalGoals).slice(0, 8);
   const columns: ColumnsType<PlayerStats> = [
-    { title: "球员", dataIndex: "name" },
-    { title: "进球", dataIndex: "totalGoals", width: 90 },
-    { title: "助攻", dataIndex: "totalAssists", width: 90 },
-    { title: "出勤", dataIndex: "totalAppearances", width: 90 },
-    { title: "队内积分", dataIndex: "internalSeasonPoints", width: 110 }
+    { title: "排名", width: 72, render: (_, __, i) => <span className="rank-number" data-rank={i + 1}>{i + 1}</span> },
+    { title: "球员", render: (_, row) => <Link href={`/players/${row.playerId}`}>{row.name}</Link> },
+    { title: "进球", dataIndex: "totalGoals", className: "score-column", align: "right", width: 90 },
+    { title: "助攻", dataIndex: "totalAssists", align: "right", width: 90 },
+    { title: "出勤", dataIndex: "totalAppearances", align: "right", width: 90 },
+    { title: "队内积分", dataIndex: "internalSeasonPoints", align: "right", width: 110 }
   ];
 
 
   const matchDayColumns: ColumnsType<MatchDay> = [
     {
-      title: "\u6bd4\u8d5b\u65e5\u671f",
+      title: "比赛日期",
       dataIndex: "date",
       width: 130,
       render: (date: string) => date.slice(0, 10)
     },
     {
-      title: "\u8d5b\u5b63",
+      title: "赛季",
       width: 180,
       render: (_, matchDay) => matchDay.season?.name ?? "-"
     },
     {
-      title: "\u7c7b\u578b",
+      title: "类型",
       width: 130,
       render: (_, matchDay) => (
         <Tag color={matchDay.type === "INTERNAL" ? "blue" : "cyan"}>
@@ -193,14 +210,14 @@ export default function AdminDashboardPage() {
       )
     },
     {
-      title: "\u72b6\u6001",
+      title: "状态",
       width: 110,
       render: (_, matchDay) => {
         const statusMap = {
-          PENDING: { label: "\u5f85\u89e3\u6790", color: "default" },
-          PARSED: { label: "\u5f85\u786e\u8ba4", color: "gold" },
-          CONFIRMED: { label: "\u5df2\u5165\u5e93", color: "green" },
-          FAILED: { label: "\u89e3\u6790\u5931\u8d25", color: "red" }
+          PENDING: { label: "待解析", color: "default" },
+          PARSED: { label: "待确认", color: "gold" },
+          CONFIRMED: { label: "已入库", color: "green" },
+          FAILED: { label: "解析失败", color: "red" }
         } as const;
         const status = statusMap[matchDay.parseStatus];
         return <Tag color={status.color}>{status.label}</Tag>;
@@ -208,18 +225,17 @@ export default function AdminDashboardPage() {
     },
     {
       title: "操作",
-      width: 190,
-      fixed: "right",
+      width: 170,
       render: (_, matchDay) => (
-        <Space size="small">
-          <Link
+        <Space size={12}>
+          <Link className="row-link"
             href={
               matchDay.parseStatus === "PARSED" || matchDay.parseStatus === "CONFIRMED"
                 ? `/matchdays/${matchDay.id}/confirm`
                 : `${matchDay.type === "INTERNAL" ? getInternalEntryPath(normalizeInternalFormat(matchDay.internalFormat)) : "/matchdays/external"}?edit=${matchDay.id}`
             }
           >
-            <Button size="small" icon={<Pencil size={15} />}>修改</Button>
+            <Pencil size={15} />修改
           </Link>
           <Popconfirm
             title={`确定删除 ${matchDay.date.slice(0, 10)} 的${matchDay.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(matchDay.internalFormat)) : "队外赛"}录入吗？`}
@@ -229,7 +245,7 @@ export default function AdminDashboardPage() {
             okButtonProps={{ danger: true }}
             onConfirm={() => deleteMatchDay(matchDay)}
           >
-            <Button danger size="small" icon={<Trash2 size={15} />} loading={deletingMatchDayId === matchDay.id}>
+            <Button danger type="text" size="small" icon={<Trash2 size={15} />} loading={deletingMatchDayId === matchDay.id}>
               删除
             </Button>
           </Popconfirm>
@@ -240,114 +256,76 @@ export default function AdminDashboardPage() {
   return (
     <>
       <div className="page-title">
-        <div>
-          <h1>控制台</h1>
-          <p>赛季、比赛、球员与榜单的当前状态</p>
-        </div>
+        <h1>控制台</h1>
         <div className="toolbar">
-          <Select
-            style={{ width: 220 }}
-            value={seasonId}
-            options={seasons.map((season) => ({ label: season.name, value: season.id }))}
-            onChange={(value) => {
-              setSeasonId(value);
-              void load(value);
-            }}
-            placeholder="选择赛季"
-          />
-          <Button icon={<RefreshCw size={16} />} onClick={() => load()} loading={loading}>
-            刷新
-          </Button>
-          <Link href="/matchdays/internal">
-            <Button type="primary" icon={<Plus size={16} />}>
-              录入队内赛
-            </Button>
-          </Link>
-          <Link href="/matchdays/internal-four">
-            <Button icon={<Plus size={16} />}>
-              录入四队赛
-            </Button>
-          </Link>
+          <Button icon={<RefreshCw size={16} />} onClick={() => load()} loading={loading}>刷新</Button>
+          <Link className="action-link primary" href="/matchdays/internal"><Plus size={17} />录入三队赛</Link>
+          <Link className="action-link" href="/matchdays/internal-four"><Plus size={17} />录入四队赛</Link>
+          <Link className="action-link" href="/matchdays/external"><Plus size={17} />录入队外赛</Link>
         </div>
       </div>
-
-      <div className="section-panel team-brand-settings-panel">
-        <div className="team-brand-settings-copy">
-          <span>首页品牌</span>
-          <h2>球队 Logo</h2>
-          <p>上传后将展示在首页品牌区右侧，并同步作为顶部导航的品牌图标。</p>
-          <Button type="primary" icon={<Save size={16} />} loading={logoSaving} onClick={saveTeamLogo}>
-            保存 Logo
-          </Button>
-        </div>
-        <TeamLogoUpload value={logoDraft} onChange={setLogoDraft} />
-      </div>
-
-      <div className="metric-grid">
-        {loadError ? (
-          <div className="section-panel" style={{ gridColumn: "1 / -1", marginBottom: 0 }}>
-            <span className="warning-text">{loadError}</span>
+      {loadError && <Alert type="error" showIcon message={loadError} />}
+      <div className="metric-grid dashboard-metrics" aria-label="全队概览">
+        {[
+          { label: "球员总数", value: players.length, Icon: Users },
+          { label: "赛季总数", value: seasons.length, Icon: CalendarRange },
+          { label: "全部比赛日", value: matchDays.length, Icon: ClipboardList },
+          { label: "已确认", value: confirmedMatchDays, Icon: CheckCheck }
+        ].map(({ label, value, Icon }) => (
+          <div className="metric-card" key={label}>
+            <span><Icon size={17} />{label}</span>
+            <strong>{loading || loadError ? "—" : value}</strong>
           </div>
-        ) : null}
-        <div className="metric-card">
-          <span>球员</span>
-          <strong>{players.length}</strong>
-        </div>
-        <div className="metric-card">
-          <span>赛季</span>
-          <strong>{seasons.length}</strong>
-        </div>
-        <div className="metric-card">
-          <span>比赛日</span>
-          <strong>{matchDays.length}</strong>
-        </div>
-        <div className="metric-card">
-          <span>已确认</span>
-          <strong>{confirmedMatchDays}</strong>
-        </div>
+        ))}
       </div>
 
-      <div className="section-panel">
-        <Table
-          rowKey="id"
+      <section className="section-panel">
+        <div className="panel-heading">
+          <h2>比赛录入管理</h2>
+          <span className="muted">删除录入后，榜单将按剩余比赛重新计算</span>
+        </div>
+        <RecordTable
+          rowKey="id" className="matches-list"
           loading={loading}
           columns={matchDayColumns}
           dataSource={matchDays}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
           scroll={{ x: 720 }}
-          locale={{ emptyText: "\u6682\u65e0\u6bd4\u8d5b\u5f55\u5165" }}
-          title={() => (
-            <div className="toolbar" style={{ marginBottom: 0 }}>
-              <Tag color="blue">{"\u6bd4\u8d5b\u5f55\u5165\u7ba1\u7406"}</Tag>
-              <span className="muted-text">{"\u5220\u9664\u9519\u8bef\u5f55\u5165\u540e\uff0c\u699c\u5355\u4f1a\u6309\u5269\u4f59\u6bd4\u8d5b\u6570\u636e\u91cd\u65b0\u8ba1\u7b97"}</span>
-            </div>
-          )}
+          locale={{ emptyText: loadError ? "比赛加载失败" : "暂无比赛录入" }}
         />
-      </div>
+      </section>
 
-      <div className="section-panel">
-        {seasons.length === 0 ? (
-          <Empty description="还没有赛季">
-            <Link href="/seasons">
-              <Button type="primary">创建赛季</Button>
+      <section className="section-panel">
+        <div className="panel-heading">
+          <h2>赛季射手榜</h2>
+          <div className="toolbar">
+            <Select className="season-picker" aria-label="射手榜赛季" value={seasonId}
+              options={seasons.map((season) => ({ label: season.name, value: season.id }))}
+              onChange={setSeasonId} placeholder="选择赛季" />
+            <Link className="row-link" href={seasonId ? "/rankings?seasonId=" + seasonId : "/rankings"}>
+              查看完整榜单<ArrowUpRight size={16} />
             </Link>
-          </Empty>
-        ) : (
-          <Table
-            rowKey="playerId"
-            loading={loading}
-            columns={columns}
-            dataSource={topScorers}
-            pagination={false}
-            title={() => (
-              <div className="toolbar" style={{ marginBottom: 0 }}>
-                <Tag color="green">射手榜</Tag>
-                <Link href="/rankings">查看完整榜单</Link>
-              </div>
-            )}
-          />
-        )}
-      </div>
+          </div>
+        </div>
+        {statsError ? <Alert type="error" showIcon message={statsError} /> :
+          !loading && !loadError && !seasons.length ? (
+            <Empty description="还没有赛季"><Link className="action-link primary" href="/seasons">创建赛季</Link></Empty>
+          ) : (
+            <Table rowKey="playerId" loading={loading || statsLoading} columns={columns}
+              dataSource={topScorers} scroll={{ x: 600 }} pagination={false} />
+          )}
+      </section>
+
+      <section className="section-panel team-brand-settings-panel">
+        <div>
+          <h2>球队 Logo</h2>
+          <p className="muted">保存后会同步显示在球队首页和顶部导航。</p>
+          <Button type="primary" icon={<Save size={16} />} disabled={loading || !!loadError} loading={logoSaving} onClick={saveTeamLogo}>
+            保存 Logo
+          </Button>
+        </div>
+        <TeamLogoUpload value={logoDraft} onChange={setLogoDraft} />
+      </section>
     </>
   );
 }

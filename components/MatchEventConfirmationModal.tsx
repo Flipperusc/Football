@@ -1,6 +1,6 @@
 "use client";
 
-import { Alert, Divider, Modal, Select, Space, Tag, Typography } from "antd";
+import { Alert, Modal, Select, Space, Tag, Typography } from "antd";
 import { internalTeamLabels, type EventException, type InternalTeam } from "@/lib/match-events";
 
 export function MatchEventConfirmationModal({ open, exceptions, issues, saving, error, trialNames = [], onTeamChange, onConfirm, onCancel }: {
@@ -21,12 +21,11 @@ export function MatchEventConfirmationModal({ open, exceptions, issues, saving, 
       cancelButtonProps={{ disabled: saving }} closable={!saving} keyboard={!saving}
       onOk={onConfirm} onCancel={onCancel}>
       <Alert type="info" showIcon message="请核对试训身份和特殊事件"
-        description="出勤和排名积分按当天分队名单计算，临时未到场者仍正常计算。未分队的正式代打只计个人进球、助攻，不增加出勤和排名积分；试训人员不计正式个人数据。" />
+        description="出勤和排名积分按当天分队名单计算，临时未到场者仍正常计算。未分队的正式代打只计个人进球、助攻，不增加出勤和排名积分。试训人员不计正式个人数据。" />
       <Typography.Paragraph style={{ marginTop: 12 }}><strong>试训球员：</strong>{trialNames.join("、") || "无"}</Typography.Paragraph>
-      <div style={{ maxHeight: "55vh", overflowY: "auto", paddingInlineEnd: 8, marginTop: 16 }}>
-        {exceptions.map((event, index) => (
+      <div className="exception-list">
+        {exceptions.map((event) => (
           <section key={event.key} aria-label={`第${event.sectionNo}节特殊事件${event.eventIndex + 1}`} style={{ overflowWrap: "anywhere" }}>
-            {index > 0 ? <Divider style={{ marginBlock: 16 }} /> : null}
             <Space wrap size={8}>
               <Typography.Text strong>第 {event.sectionNo} 节 · {internalTeamLabels[event.teamA]} vs {internalTeamLabels[event.teamB]}</Typography.Text>
               <Tag color={event.type === "own_goal" ? "orange" : "blue"}>{event.type === "own_goal" ? "乌龙球" : event.reasons.includes("SCORER_GUEST") || event.reasons.includes("ASSIST_GUEST") ? "临时代打" : event.scorerIsTrial || event.assistIsTrial ? "试训事件" : "得分队待确认"}</Tag>
@@ -43,7 +42,7 @@ export function MatchEventConfirmationModal({ open, exceptions, issues, saving, 
               </Typography.Paragraph>
             ) : null}
             <Space wrap>
-              <Typography.Text>得分计入</Typography.Text>
+              <Typography.Text>{event.type === "own_goal" ? "受益队" : "得分计入"}</Typography.Text>
               <Select aria-label={`确认第${event.sectionNo}节事件${event.eventIndex + 1}得分队`} style={{ minWidth: 120 }}
                 value={event.team} placeholder="选择得分队" disabled={saving} status={!event.team ? "error" : undefined}
                 options={[event.teamA, event.teamB].map((team) => ({ label: internalTeamLabels[team], value: team }))}

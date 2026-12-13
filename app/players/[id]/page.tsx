@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { Descriptions, Empty, Select, Space, Table, Tag } from "antd";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { Alert, Button, Spin, Select, Space, Tag } from "antd";
+import { RecordTable } from "@/components/RecordTable";
 import type { ColumnsType } from "antd/es/table";
 import type { Player, PlayerStats, Season } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
@@ -39,12 +43,14 @@ export default function PlayerDetailPage() {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [seasonId, setSeasonId] = useState<string>();
   const [detail, setDetail] = useState<PlayerDetail>();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
   const latestLoad = useRef(0);
 
   async function load(nextSeasonId?: string) {
     const requestId = ++latestLoad.current;
     setLoading(true);
+    setError(undefined);
     try {
       const seasonRows = seasons.length ? seasons : await requestJson<Season[]>("/api/seasons");
       if (requestId !== latestLoad.current) return;
@@ -62,6 +68,8 @@ export default function PlayerDetailPage() {
         const player = await requestJson<Player>(`/api/players/${params.id}`);
         if (requestId === latestLoad.current) setDetail({ player, matchRecords: [] });
       }
+    } catch (error) {
+      if (requestId === latestLoad.current) setError(error instanceof Error ? error.message : "无法获取球员资料");
     } finally {
       if (requestId === latestLoad.current) setLoading(false);
     }
@@ -114,86 +122,79 @@ export default function PlayerDetailPage() {
     {
       title: "状态",
       dataIndex: "parseStatus",
-      render: (status: string) => <Tag>{status}</Tag>
+      render: (status: string) => <Tag color={status === "CONFIRMED" ? "green" : "default"}>
+        {({ CONFIRMED: "已入库", FAILED: "解析失败", PENDING: "待解析", PARSED: "待确认" } as Record<string, string>)[status] ?? status}
+      </Tag>
     }
   ];
 
-  if (!detail && !loading) {
-    return (
-      <div className="section-panel">
-        <Empty description="未找到球员" />
-      </div>
-    );
-  }
-
+  const player = detail?.player;
   return (
     <>
+      <Link href="/players" className="row-link player-back"><ArrowLeft size={16} />球员管理</Link>
       <div className="page-title">
-        <div>
-          <h1>{detail?.player.name ?? "球员详情"}</h1>
-          <p>基础信息、本赛季数据、历史比赛记录、进球、助攻和乌龙明细</p>
+        <div className="profile-heading">
+          {player && <PlayerAvatar player={player} large />}
+          <div>
+            <h1>{player?.name ?? "球员详情"}</h1>
+            {player && (
+              <Space wrap>
+                <span>{player.jerseyNumber ? player.jerseyNumber + " 号" : "未设号码"}</span>
+                <span>{player.position || "未设位置"}</span>
+                <Tag color={player.status === "ACTIVE" ? "green" : "default"}>{player.status === "ACTIVE" ? "活跃" : "停用"}</Tag>
+                <span className="muted">别名　{player.aliases?.map((a) => a.alias).join("、") || "—"}</span>
+              </Space>
+            )}
+          </div>
         </div>
         <Select
-          style={{ width: 240 }}
+          aria-label="赛季" className="season-picker" placeholder="暂无赛季"
           value={seasonId}
           options={seasons.map((season) => ({ label: season.name, value: season.id }))}
-          onChange={(value) => {
-            setSeasonId(value);
-            void load(value);
-          }}
+          onChange={(value) => void load(value)}
         />
       </div>
+      {error ? (
+        <Alert type="error" showIcon message={error} action={<Button onClick={() => void load()}>重试</Button>} />
+      ) : loading ? <Spin className="detail-loading" /> : (
+        <>
+          <div className="metric-grid">
+            <div className="metric-card">
+              <span>总进球</span>
+              <strong>{detail?.stats?.totalGoals ?? 0}</strong>
+            </div>
+            <div className="metric-card">
+              <span>总助攻</span>
+              <strong>{detail?.stats?.totalAssists ?? 0}</strong>
+            </div>
+            <div className="metric-card">
+              <span>总出勤</span>
+              <strong>{detail?.stats?.totalAppearances ?? 0}</strong>
+            </div>
+            <div className="metric-card">
+              <span>队内乌龙球</span>
+              <strong>{detail?.stats?.internalOwnGoals ?? 0}</strong>
+            </div>
+            <div className="metric-card">
+              <span>队内积分</span>
+              <strong>{detail?.stats?.internalSeasonPoints ?? 0}</strong>
+            </div>
+          </div>
 
-      <div className="section-panel">
-        <Descriptions bordered column={{ xs: 1, md: 3 }}>
-          <Descriptions.Item label="姓名">{detail?.player.name}</Descriptions.Item>
-          <Descriptions.Item label="号码">{detail?.player.jerseyNumber ?? "-"}</Descriptions.Item>
-          <Descriptions.Item label="位置">{detail?.player.position ?? "-"}</Descriptions.Item>
-          <Descriptions.Item label="状态">
-            {detail?.player.status === "ACTIVE" ? "活跃" : "停用"}
-          </Descriptions.Item>
-          <Descriptions.Item label="别名" span={2}>
-            <Space wrap>
-              {(detail?.player.aliases ?? []).map((alias) => (
-                <Tag key={alias.id}>{alias.alias}</Tag>
-              ))}
-            </Space>
-          </Descriptions.Item>
-        </Descriptions>
-      </div>
-
-      <div className="metric-grid">
-        <div className="metric-card">
-          <span>总进球</span>
-          <strong>{detail?.stats?.totalGoals ?? 0}</strong>
-        </div>
-        <div className="metric-card">
-          <span>总助攻</span>
-          <strong>{detail?.stats?.totalAssists ?? 0}</strong>
-        </div>
-        <div className="metric-card">
-          <span>总出勤</span>
-          <strong>{detail?.stats?.totalAppearances ?? 0}</strong>
-        </div>
-        <div className="metric-card">
-          <span>队内乌龙球</span>
-          <strong>{detail?.stats?.internalOwnGoals ?? 0}</strong>
-        </div>
-        <div className="metric-card">
-          <span>队内积分</span>
-          <strong>{detail?.stats?.internalSeasonPoints ?? 0}</strong>
-        </div>
-      </div>
-
-      <div className="section-panel">
-        <Table
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          scroll={{ x: 780 }}
-          dataSource={detail?.matchRecords ?? []}
-        />
-      </div>
+          <div className="section-panel">
+            <div className="panel-heading"><h2>比赛记录</h2><span className="muted">本赛季共 {detail?.matchRecords.length ?? 0} 场</span></div>
+            <RecordTable className="player-log"
+              locale={{ emptyText: "本赛季暂无比赛记录" }}
+              pagination={{ hideOnSinglePage: true }}
+              rowKey="id"
+              loading={loading}
+              columns={columns}
+              scroll={{ x: 780 }}
+              dataSource={detail?.matchRecords ?? []}
+            />
+          </div>
+        </>
+      )}
     </>
   );
 }

@@ -50,7 +50,7 @@ async function selectOption(page: Page, label: string, value: string) {
 
 test.afterAll(async () => { await prisma.$disconnect(); });
 
-test("guest goals, own goals, cancel, re-confirmation and roster-based statistics", async ({ page }) => {
+test("guest goals, own goals, cancel, re-confirmation and roster-based statistics", async ({ page }, testInfo) => {
   const data = await fixture();
   try {
     await login(page);
@@ -62,14 +62,14 @@ test("guest goals, own goals, cancel, re-confirmation and roster-based statistic
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("乌龙球不计个人进球和助攻", { exact: true })).toBeVisible();
     await expect(dialog.getByText(/临时未到场者仍正常计算/)).toBeVisible();
-    await page.screenshot({ path: ".test-state/confirmation-desktop.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("confirmation-desktop.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(dialog).toBeVisible();
     const bounds = await dialog.boundingBox();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(391);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
-    await page.screenshot({ path: ".test-state/confirmation-mobile.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("confirmation-mobile.png"), fullPage: true });
     await dialog.getByRole("button", { name: "返回修改" }).click();
     expect(await prisma.goalEvent.count({ where: { matchDayId: data.match.id } })).toBe(0);
     await page.setViewportSize({ width: 1280, height: 900 });

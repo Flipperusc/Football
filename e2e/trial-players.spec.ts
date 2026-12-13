@@ -105,7 +105,7 @@ test("retiring eligibility restores committed points without using newer drafts"
   } finally { await cleanup(data); }
 });
 
-test("unknown roster player becomes a trial; mixed events, own goals and normal points survive reopening", async ({ page }) => {
+test("unknown roster player becomes a trial; mixed events, own goals and normal points survive reopening", async ({ page }, testInfo) => {
   const data = await fixture();
   try {
     await login(page);
@@ -134,7 +134,7 @@ test("unknown roster player becomes a trial; mixed events, own goals and normal 
     for (const [index, event] of detail.parseResults[0].parsedJson.games[0].events.entries()) {
       if (event.type === "own_goal") await expect(page.getByRole("combobox", { name: `第1节事件${index + 1}助攻`, exact: true })).toHaveCount(0);
     }
-    await page.screenshot({ path: ".test-state/trial-players-desktop.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("trial-players-desktop.png"), fullPage: true });
     await expect(page.getByRole("heading", { name: "本场个人积分资格" })).toHaveCount(0);
     const normalPanel = page.getByRole("heading", { name: "普通进球", exact: true }).locator("..").locator("..");
     await expect(normalPanel.getByRole("columnheader", { name: "事件类型" })).toHaveCount(0);
@@ -145,7 +145,7 @@ test("unknown roster player becomes a trial; mixed events, own goals and normal 
     const trialBox = await page.getByRole("heading", { name: "试训球员", exact: true }).boundingBox();
     expect(aliasBox!.y).toBeLessThan(trialBox!.y);
     await save(page, matchId);
-    await expect(page.locator(".match-share-table thead").getByRole("cell", { name: "乌龙", exact: true })).toHaveCount(3);
+    await expect(page.locator(".match-share-table thead").getByRole("columnheader", { name: "乌龙", exact: true })).toHaveCount(3);
     const firstStats = await stats(page, data.season.id);
     expect(firstStats.find((row) => row.playerId === data.ids.star)).toMatchObject({ internalGoals: 1, internalAppearances: 1, internalSeasonPoints: 5 });
     expect(firstStats.find((row) => row.playerId === data.ids.helper)).toMatchObject({ internalAssists: 1, internalSeasonPoints: 3 });
@@ -178,7 +178,7 @@ test("unknown roster player becomes a trial; mixed events, own goals and normal 
     await page.goto(`/matchdays/${matchId}/confirm`);
     await expect(page.getByRole("heading", { name: "试训球员", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
-    await page.screenshot({ path: ".test-state/trial-players-mobile.png", fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath("trial-players-mobile.png"), fullPage: true });
     // Editing/reparsing a confirmed day must not leak draft eligibility into public statistics.
     const savedDetail = await (await page.request.get(`/api/matchdays/${matchId}`)).json();
     const oldEvents = await prisma.goalEvent.findMany({ where: { matchDayId: matchId }, orderBy: { id: "asc" } });

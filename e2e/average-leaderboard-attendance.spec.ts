@@ -118,8 +118,20 @@ test("average leaderboards ignore players with fewer than three appearances", as
     await expect(board).toContainText(data.names.regular);
     await expect(board).not.toContainText(data.names.short);
 
+    // An ineligible player can still be found from the home page.
+    await page.getByLabel("查找球员", { exact: true }).fill(data.names.short);
+    await page.getByRole("option", { name: data.names.short, exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText(data.names.short);
+    expect(new URL(page.url()).searchParams.get("player")).toBe(data.ids.short);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("tab", { name: "场均进球" })).toHaveAttribute("aria-selected", "true");
+    await expect(board).not.toContainText(data.names.short);
+
     await page.getByRole("button", { name: "规则", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "榜单规则" });
+    await expect(dialog.getByRole("heading", { name: "场均进球", exact: true })).toBeVisible();
+    await dialog.getByText("队内赛", { exact: true }).click();
     await dialog.getByRole("button", { name: "场均积分", exact: true }).click();
     await expect(dialog).toContainText("出勤不少于 3 次");
   } finally {

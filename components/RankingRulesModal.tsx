@@ -11,7 +11,14 @@ import {
   type RankingRuleScope
 } from "@/lib/ranking-rules";
 
-export function RankingRulesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function RankingRulesModal({
+  open, onClose, initialScope = defaultRankingRuleScope, initialKey = defaultRankingRuleKey
+}: {
+  open: boolean;
+  onClose: () => void;
+  initialScope?: RankingRuleScope;
+  initialKey?: string;
+}) {
   const [scope, setScope] = useState<RankingRuleScope>(defaultRankingRuleScope);
   const [activeKey, setActiveKey] = useState(defaultRankingRuleKey);
   const group = useMemo(() => getRankingRuleGroup(scope), [scope]);
@@ -19,9 +26,9 @@ export function RankingRulesModal({ open, onClose }: { open: boolean; onClose: (
 
   useEffect(() => {
     if (!open) return;
-    setScope(defaultRankingRuleScope);
-    setActiveKey(defaultRankingRuleKey);
-  }, [open]);
+    setScope(initialScope);
+    setActiveKey(initialKey);
+  }, [open, initialScope, initialKey]);
 
   function changeScope(value: string | number) {
     const nextScope = value as RankingRuleScope;

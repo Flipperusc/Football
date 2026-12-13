@@ -149,7 +149,7 @@ export function PlayerBulkImport({ onImported }: { onImported: () => Promise<voi
       title: "球员姓名",
       dataIndex: "name",
       render: (_, row) => (
-        <Input value={row.name} onChange={(event) => updateName(row.key, event.target.value)} />
+        <Input aria-label="球员姓名" value={row.name} onChange={(event) => updateName(row.key, event.target.value)} />
       )
     },
     {
@@ -177,13 +177,11 @@ export function PlayerBulkImport({ onImported }: { onImported: () => Promise<voi
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <div>
-        <h2>批量录入球员</h2>
-        <p className="muted">粘贴整队名单后先识别，再确认导入；已存在的球员会自动跳过。</p>
-      </div>
+      <span className="muted">粘贴名单后先识别，再核对并导入。已存在的球员会自动跳过。</span>
 
       <Input.TextArea
-        rows={8}
+        aria-label="球员名单"
+        rows={5}
         value={rawText}
         onChange={(event) => setRawText(event.target.value)}
         placeholder={`每行一个球员，例如：\n${samplePlayers}`}
@@ -245,6 +243,7 @@ export function PlayerBulkImport({ onImported }: { onImported: () => Promise<voi
             size="small"
             pagination={false}
             columns={columns}
+            scroll={{ x: 420 }}
             dataSource={rows}
           />
         </>

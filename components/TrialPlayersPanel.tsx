@@ -53,11 +53,11 @@ export function TrialPlayersPanel({ trials, players, games = [], disabled, onCha
     } finally { setProcessing(false); }
   }
   return <section className="section-panel" aria-label="试训球员">
-    <div className="toolbar">
-      <Typography.Title level={4} style={{ margin: 0 }}>试训球员</Typography.Title>
-      <Space wrap>
+    <div className="panel-heading">
+      <h2>试训球员</h2>
+      <Space className="new-trial" wrap>
         <Input aria-label="试训姓名" placeholder="试训姓名" value={name} disabled={blocked}
-          style={{ width: 160 }} onChange={(event) => setName(event.target.value)} />
+          style={{ width: "100%" }} onChange={(event) => setName(event.target.value)} />
         <Button icon={<Plus size={16} />} disabled={blocked} onClick={() => {
           const trimmed = name.trim();
           if (!trimmed) { message.warning("请填写试训姓名"); return; }
@@ -68,10 +68,10 @@ export function TrialPlayersPanel({ trials, players, games = [], disabled, onCha
         }}>新增试训球员</Button>
       </Space>
     </div>
-    <Typography.Paragraph type="secondary">试训仅核对本场事件，不计正式个人数据。可加入正式名单或匹配已有球员；身份处理不会自动加入当天分队。</Typography.Paragraph>
+    <Typography.Paragraph type="secondary">试训仅记录本场事件。加入正式名单或匹配已有球员后，仍需单独核对当天分队。</Typography.Paragraph>
     {pending > 0 ? <Alert type="warning" showIcon message={`${pending} 名试训球员待确认`}
       description="识别失败或模糊匹配的名字暂列为试训。请确认身份，或纠正为正式球员后再入库。" style={{ marginBottom: 12 }} /> : null}
-    <Table rowKey="id" size="small" pagination={false} scroll={{ x: 700 }}
+    {!trials.length ? <span className="muted">暂无试训球员</span> : <Table rowKey="id" size="small" pagination={false} scroll={{ x: 700 }}
       dataSource={trials.map((trial) => ({ ...trial, ...summarizeTrialEvents(trial.id, games) }))}
       locale={{ emptyText: "暂无试训球员" }} columns={[
         { title: "姓名", dataIndex: "name", render: (value, row) => <Space wrap>{value}<Tag color={row.confirmed ? "blue" : "gold"}>{row.confirmed ? "试训" : "待确认"}</Tag></Space> },
@@ -84,14 +84,14 @@ export function TrialPlayersPanel({ trials, players, games = [], disabled, onCha
           <Button size="small" disabled={blocked} onClick={() => matchTrial(row)}>匹配正式球员</Button>
           <Button size="small" danger disabled={blocked} aria-label={`移除试训${row.name}`} icon={<Trash2 size={14} />} onClick={() => onRemove(row.id)} />
         </Space> }
-      ]} />
+      ]} />}
     <TrialIdentityPrompt trials={trials} players={players} games={games} disabled={blocked} matching={!!correcting} requestedId={promoting}
       error={resolutionError} onDismiss={() => { setPromoting(undefined); setResolutionError(undefined); }}
       onCreate={(trial, name) => resolve(trial, { name })} onMatch={matchTrial} onKeep={keepTrial} />
     <Modal title="匹配正式球员" open={!!correcting} okText="确认匹配" cancelText="取消" confirmLoading={processing}
       okButtonProps={{ disabled: !playerId || blocked }} cancelButtonProps={{ disabled: blocked }} closable={!blocked} keyboard={!blocked}
       onCancel={() => setCorrecting(undefined)} onOk={() => { if (correcting && playerId) void resolve(correcting, { playerId }); }}>
-      <Typography.Paragraph>将“{correcting?.name}”的本场事件关联到正式球员。已有分队保留原队；未分队者按代打录入，不增加出勤和排名积分。</Typography.Paragraph>
+      <Typography.Paragraph>将“{correcting?.name}”的本场事件关联到正式球员。已有分队保留原队。未分队者按代打录入，不增加出勤和排名积分。</Typography.Paragraph>
       <Space direction="vertical" style={{ width: "100%" }}>
         <Select aria-label="匹配正式球员姓名" placeholder="选择正式球员" showSearch optionFilterProp="label" style={{ width: "100%" }}
           disabled={blocked} value={playerId} onChange={setPlayerId} options={players.map((player) => ({ label: player.name, value: player.id }))} />

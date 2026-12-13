@@ -25,13 +25,14 @@ export function TrialIdentityPrompt({ trials, players, games, disabled, matching
   return <Modal title="发现未加入正式名单的球员" width={680} open={rows.length > 0 && !matching}
     closable={!disabled} maskClosable={false} keyboard={!disabled} onCancel={dismiss}
     footer={<Button disabled={disabled} onClick={dismiss}>稍后处理</Button>}>
-    <Typography.Paragraph>请核对姓名。加入正式名单立即生效，本场进球和助攻确认入库后计入个人统计；未加入当天分队者不增加出勤和排名积分。也可以保留试训身份。</Typography.Paragraph>
-    <Space direction="vertical" size="large" style={{ width: "100%", maxHeight: "55vh", overflowY: "auto" }}>
+    <Alert type="info" showIcon message="加入正式名单立即生效"
+      description="确认入库后，本场进球和助攻才计入个人统计。未加入当天分队者不增加出勤和排名积分。也可以保留试训身份。" />
+    <Space direction="vertical" size="large" className="trial-options">
       {rows.map((trial) => {
         const name = names[trial.id] ?? trial.name;
         const conflict = formalNameConflict(name, players);
         const summary = summarizeTrialEvents(trial.id, games);
-        return <section key={trial.id} aria-label={`处理身份${trial.name}`}>
+        return <section className="identity-choice" key={trial.id} aria-label={`处理身份${trial.name}`}>
           <Typography.Text strong>原始姓名：{trial.name}</Typography.Text>
           <Typography.Paragraph type="secondary">进球：{summary.goals}　助攻：{summary.assists}　乌龙：{summary.ownGoals}</Typography.Paragraph>
           <Input aria-label={`正式姓名${trial.name}`} maxLength={100} value={name} disabled={disabled}

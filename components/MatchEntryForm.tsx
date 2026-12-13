@@ -2,18 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, App, Button, Form, Input, Select, Space, Tag, Upload as AntUpload } from "antd";
+import { Alert, App, Button, Form, Input, Select, Upload as AntUpload } from "antd";
 import { Plus, Send, Upload, Wand2, UsersRound } from "lucide-react";
 import type { MatchDay, Player, Season, TrialIdentityChoice, TrialResolutionResponse } from "@/lib/client-types";
 import { getRequestErrorMessage, requestJson } from "@/lib/client-types";
 import { useElapsedSeconds } from "@/lib/use-elapsed-seconds";
+import { TeamKit } from "@/components/ClubIdentity";
 import { TrialPlayersPanel } from "@/components/TrialPlayersPanel";
 import { applyRosterParticipantCorrections, mergePendingTrials, retainKnownPlayerCorrections, type TrialDraft } from "@/lib/trial-players";
 import {
   getInternalEntryPath,
   getInternalTeams,
   internalTeamLabels,
-  internalTeamTagColors,
   isInternalTeamColor,
   normalizeInternalFormat,
   type InternalFormat,
@@ -524,24 +524,20 @@ export function MatchEntryForm({
   }
 
   const quickAliasPanel = (
-    <div className="team-band">
-      <div style={{ marginBottom: 10 }}>
-        <strong>快速新增球员别名</strong>
-        <div style={{ color: "#64748b", marginTop: 4 }}>
-          保存后可直接重新点击上方识别按钮，无需进入球员管理页。
-        </div>
-      </div>
-      <Space.Compact style={{ width: "100%" }}>
+    <div className="quick-alias">
+      <strong>快速新增球员别名</strong>
+      <div className="alias-fields">
         <Select
           showSearch
           optionFilterProp="label"
-          style={{ width: 240 }}
+          aria-label="别名对应球员"
           placeholder="选择球员"
           value={aliasPlayerId}
           options={playerOptions}
           onChange={setAliasPlayerId}
         />
         <Input
+          aria-label="新增别名"
           placeholder="输入昵称、简称或常见错别字"
           value={aliasText}
           onChange={(event) => setAliasText(event.target.value)}
@@ -550,13 +546,28 @@ export function MatchEntryForm({
         <Button icon={<Plus size={16} />} onClick={addAlias} loading={aliasSaving}>
           保存别名
         </Button>
-      </Space.Compact>
+      </div>
     </div>
   );
 
   return (
-    <Form form={form} layout="vertical" onFinish={submit}>
-      <div className="form-grid">
+    <Form className="entry-form" form={form} layout="vertical" onFinish={submit} scrollToFirstError>
+      {editingMatchDayId ? (
+        <Alert
+          type={editingConfirmedMatch ? "warning" : "info"}
+          showIcon
+          message={editingConfirmedMatch ? "正在修改已入库的比赛" : "正在修改已解析的比赛日"}
+          description={
+            editingConfirmedMatch
+              ? "保存后会重新解析。确认入库时将覆盖这场比赛原有的比分、进球、助攻、积分和奖项，不会重复累计。"
+              : "保存后会更新当前比赛日并生成新的解析结果，不会创建重复记录。"
+          }
+          style={{ marginBottom: 12 }}
+        />
+      ) : null}
+
+      <section className="section-panel entry-info">
+        <h2>比赛信息</h2>
         <Form.Item name="seasonId" label="赛季" rules={[{ required: true }]}>
           <Select
             placeholder="选择赛季"
@@ -566,70 +577,60 @@ export function MatchEntryForm({
         <Form.Item name="date" label="日期" rules={[{ required: true }]}>
           <Input type="date" />
         </Form.Item>
-      </div>
+      </section>
 
-      {recognizing ? (
-        <Alert
-          type="info"
-          showIcon
-          message={`${
-            recognizeSource === "image" ? "DeepSeek Flash 正在 OCR 分队照片" : "DeepSeek 正在识别名单"
-          }，已等待 ${recognizeElapsedSeconds} 秒，最长约 90 秒，请勿重复点击`}
-          description={
-            recognizeElapsedSeconds >= 45
-              ? "首次尝试时间较长，系统可能正在重试。请继续等待当前请求返回。"
-              : recognizeSource === "image"
-                ? `OCR 完成后会回填可编辑文本，并自动填入${getInternalTeams(internalFormat).map((team) => internalTeamLabels[team]).join("、")}阵容。`
-                : "识别完成后会自动填入名单。"
-          }
-          style={{ marginBottom: 12 }}
-        />
-      ) : null}
+      <section className="section-panel">
+        <div className="panel-heading">
+          <h2>名单识别</h2>
+          <span className="muted">也可跳过识别，直接在下方选择球员</span>
+        </div>
+        {recognizing ? (
+          <Alert
+            type="info"
+            showIcon
+            message={`${
+              recognizeSource === "image" ? "DeepSeek Flash 正在 OCR 分队照片" : "DeepSeek 正在识别名单"
+            }，已等待 ${recognizeElapsedSeconds} 秒，最长约 90 秒，请勿重复点击`}
+            description={
+              recognizeElapsedSeconds >= 45
+                ? "首次尝试时间较长，系统可能正在重试。请继续等待当前请求返回。"
+                : recognizeSource === "image"
+                  ? `OCR 完成后会回填可编辑文本，并自动填入${getInternalTeams(internalFormat).map((team) => internalTeamLabels[team]).join("、")}阵容。`
+                  : "识别完成后会自动填入名单。"
+            }
+            style={{ marginBottom: 12 }}
+          />
+        ) : null}
 
-      {recognizeError ? (
-        <Alert
-          type="error"
-          showIcon
-          closable
-          onClose={() => setRecognizeError(undefined)}
-          message="名单识别未完成"
-          description={recognizeError}
-          style={{ marginBottom: 12 }}
-        />
-      ) : null}
+        {recognizeError ? (
+          <Alert
+            type="error"
+            showIcon
+            closable
+            onClose={() => setRecognizeError(undefined)}
+            message="名单识别未完成"
+            description={recognizeError}
+            style={{ marginBottom: 12 }}
+          />
+        ) : null}
 
-      {recognizeWarning ? (
-        <Alert type="warning" showIcon message={recognizeWarning} style={{ marginBottom: 12 }} />
-      ) : null}
-
-      {editingMatchDayId ? (
-        <Alert
-          type={editingConfirmedMatch ? "warning" : "info"}
-          showIcon
-          message={editingConfirmedMatch ? "正在修改已入库的比赛" : "正在修改已解析的比赛日"}
-          description={
-            editingConfirmedMatch
-              ? "保存后会重新解析；确认入库时将覆盖这场比赛原有的比分、进球、助攻、积分和奖项，不会重复累计。"
-              : "保存后会更新当前比赛日并生成新的解析结果，不会创建重复记录。"
-          }
-          style={{ marginBottom: 12 }}
-        />
-      ) : null}
-
-      {type === "INTERNAL" ? (
-        <Space direction="vertical" size={12} style={{ width: "100%" }}>
-          <div className="team-band">
-            <Form.Item label="粘贴分队名单，或上传分队照片">
-              <Input.TextArea
-                rows={8}
-                value={rosterText}
-                onChange={(event) => setRosterText(event.target.value)}
-                placeholder={internalFormat === "FOUR_TEAM"
-                  ? "红\n果之林\n欧巴\n...\n绿\n小王\n...\n蓝\n肖老师\n...\n白\n游老师\n..."
-                  : "红\n果之林\n欧巴\n十三\n...\n10\n小王\n蓝\n肖老师\n...\n白\n游老师\n..."}
-              />
-            </Form.Item>
-            <Space wrap>
+        {recognizeWarning ? (
+          <Alert type="warning" showIcon message={recognizeWarning} style={{ marginBottom: 12 }} />
+        ) : null}
+        {type === "INTERNAL" ? (
+          <div className="roster-sources">
+            <div>
+              <Form.Item label="粘贴分队名单">
+                <Input.TextArea
+                  aria-label="粘贴分队名单"
+                  rows={5}
+                  value={rosterText}
+                  onChange={(event) => setRosterText(event.target.value)}
+                  placeholder={internalFormat === "FOUR_TEAM"
+                    ? "红\n果之林\n欧巴\n...\n绿\n小王\n...\n蓝\n肖老师\n...\n白\n游老师\n..."
+                    : "红\n果之林\n欧巴\n十三\n...\n10\n小王\n蓝\n肖老师\n...\n白\n游老师\n..."}
+                />
+              </Form.Item>
               <Button
                 icon={<UsersRound size={16} />}
                 onClick={recognizeInternalRoster}
@@ -638,8 +639,8 @@ export function MatchEntryForm({
               >
                 DeepSeek 识别文本并填入阵容
               </Button>
-            </Space>
-            <div style={{ marginTop: 12 }}>
+            </div>
+            <div className="roster-upload">
               <AntUpload.Dragger
                 accept="image/jpeg,image/png,image/webp,image/gif"
                 multiple={false}
@@ -660,61 +661,16 @@ export function MatchEntryForm({
                     : "点击或将分队照片拖到此处"}
                 </p>
                 <p className="ant-upload-hint">
-                  支持 JPG、PNG、WEBP、GIF，最大 8MB。图片仅用于本次 OCR，本系统不会保存。
+                  JPG、PNG、WEBP、GIF，最大 8 MB<br />仅用于本次识别，图片不会保存。
                 </p>
               </AntUpload.Dragger>
             </div>
           </div>
-
-          {quickAliasPanel}
-
-          {getInternalTeams(internalFormat).map((teamColor) => (
-            <div className="team-band" key={teamColor}>
-              <Tag color={internalTeamTagColors[teamColor]}>{internalTeamLabels[teamColor]}</Tag>
-              <div className="form-grid" style={{ marginTop: 12 }}>
-                <div>
-                  <label>普通球员</label>
-                  <Select
-                    mode="multiple"
-                    showSearch
-                    optionFilterProp="label"
-                    style={{ width: "100%", marginTop: 6 }}
-                    options={playerOptions}
-                    value={teamPlayers[teamColor]}
-                    onChange={(value) =>
-                      setTeamPlayers((current) => ({ ...current, [teamColor]: value }))
-                    }
-                    placeholder="选择球员"
-                  />
-                </div>
-                <div>
-                  <label>门将</label>
-                  <Select
-                    allowClear
-                    showSearch
-                    optionFilterProp="label"
-                    style={{ width: "100%", marginTop: 6 }}
-                    options={playerOptions}
-                    value={goalkeepers[teamColor]}
-                    onChange={(value) =>
-                      setGoalkeepers((current) => ({ ...current, [teamColor]: value }))
-                    }
-                    placeholder="选择门将"
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
-          <TrialPlayersPanel trials={trialPlayers} players={players} disabled={submitting || recognizing}
-            onChange={setTrialPlayers} onRemove={(id) => setTrialPlayers((current) => current.filter((trial) => trial.id !== id))}
-            onResolve={resolveTrial} />
-        </Space>
-      ) : (
-        <>
-          <div className="team-band">
+        ) : (
+          <div>
             <Form.Item label="粘贴出勤名单">
               <Input.TextArea
-                rows={4}
+                rows={4} aria-label="粘贴出勤名单"
                 value={externalRosterText}
                 onChange={(event) => setExternalRosterText(event.target.value)}
                 placeholder="粘贴队外赛出勤球员姓名、昵称或别名"
@@ -729,8 +685,69 @@ export function MatchEntryForm({
               DeepSeek 识别出勤名单
             </Button>
           </div>
-          {quickAliasPanel}
-          <Form.Item name="externalPlayers" label="出勤名单" rules={[{ required: true }]}>
+        )}
+        {quickAliasPanel}
+      </section>
+
+      {type === "INTERNAL" ? (
+        <>
+          <section className="section-panel">
+            <div className="panel-heading">
+              <h2>分队核对</h2>
+              <span className="muted">{internalFormat === "FOUR_TEAM" ? "四队单循环" : "三队双循环"} · 6 节</span>
+            </div>
+            <div className={internalFormat === "FOUR_TEAM" ? "squads four-squads" : "squads"}>
+              {getInternalTeams(internalFormat).map((teamColor) => (
+                <div className="squad" key={teamColor} data-team={teamColor}>
+                  <div className="squad-heading">
+                    <TeamKit team={teamColor} />
+                    <span>{teamPlayers[teamColor].length + (goalkeepers[teamColor] ? 1 : 0)} 人</span>
+                  </div>
+                  <div>
+                    <label htmlFor={teamColor + "-players"}>普通球员</label>
+                    <Select
+                      id={teamColor + "-players"}
+                      aria-label={internalTeamLabels[teamColor] + "普通球员"}
+                      mode="multiple"
+                      showSearch
+                      optionFilterProp="label"
+                      style={{ width: "100%", marginTop: 6 }}
+                      options={playerOptions}
+                      value={teamPlayers[teamColor]}
+                      onChange={(value) =>
+                        setTeamPlayers((current) => ({ ...current, [teamColor]: value }))
+                      }
+                      placeholder="选择球员"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={teamColor + "-keeper"}>门将</label>
+                    <Select
+                      id={teamColor + "-keeper"}
+                      aria-label={internalTeamLabels[teamColor] + "门将"}
+                      allowClear
+                      showSearch
+                      optionFilterProp="label"
+                      style={{ width: "100%", marginTop: 6 }}
+                      options={playerOptions}
+                      value={goalkeepers[teamColor]}
+                      onChange={(value) =>
+                        setGoalkeepers((current) => ({ ...current, [teamColor]: value }))
+                      }
+                      placeholder="选择门将"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+          <TrialPlayersPanel trials={trialPlayers} players={players} disabled={submitting || recognizing}
+            onChange={setTrialPlayers} onRemove={(id) => setTrialPlayers((current) => current.filter((trial) => trial.id !== id))}
+            onResolve={resolveTrial} />
+        </>
+      ) : (
+        <section className="section-panel">
+          <Form.Item name="externalPlayers" label="出勤名单" rules={[{ required: true, message: "请至少选择一名出勤球员" }]}>
             <Select
               mode="multiple"
               showSearch
@@ -739,75 +756,78 @@ export function MatchEntryForm({
               placeholder="选择队外赛出勤球员"
             />
           </Form.Item>
-        </>
+        </section>
       )}
 
-      <Form.Item name="rawText" label="赛后文本" rules={[{ required: true }]} style={{ marginTop: 16 }}>
-        <Input.TextArea rows={9} placeholder="粘贴赛后文本" />
-      </Form.Item>
+      <section className="section-panel entry-text">
+        <Form.Item name="rawText" label="赛后文本" rules={[{ required: true }]}>
+          <Input.TextArea rows={7} placeholder="粘贴赛后文本" />
+        </Form.Item>
 
-      {submitPhase === "saving" ? (
-        <Alert
-          type="info"
-          showIcon
-          message="正在保存比赛信息"
-          description="保存完成后会自动开始 DeepSeek 解析。"
-          style={{ marginBottom: 12 }}
-        />
-      ) : null}
+        {submitPhase === "saving" ? (
+          <Alert
+            type="info"
+            showIcon
+            message="正在保存比赛信息"
+            description="保存完成后会自动开始 DeepSeek 解析。"
+            style={{ marginBottom: 12 }}
+          />
+        ) : null}
 
-      {submitPhase === "parsing" ? (
-        <Alert
-          type="info"
-          showIcon
-          message={`比赛已保存，DeepSeek 正在解析，已等待 ${parseElapsedSeconds} 秒，最长约 90 秒，请勿重复提交`}
-          description={
-            parseElapsedSeconds >= 45
-              ? "首次尝试时间较长，系统可能正在重试。请继续等待当前请求返回。"
-              : "解析完成后会自动进入确认页面。"
-          }
-          style={{ marginBottom: 12 }}
-        />
-      ) : null}
+        {submitPhase === "parsing" ? (
+          <Alert
+            type="info"
+            showIcon
+            message={`比赛已保存，DeepSeek 正在解析，已等待 ${parseElapsedSeconds} 秒，最长约 90 秒，请勿重复提交`}
+            description={
+              parseElapsedSeconds >= 45
+                ? "首次尝试时间较长，系统可能正在重试。请继续等待当前请求返回。"
+                : "解析完成后会自动进入确认页面。"
+            }
+            style={{ marginBottom: 12 }}
+          />
+        ) : null}
 
-      {parseError ? (
-        <Alert
-          type="error"
-          showIcon
-          closable
-          onClose={() => setParseError(undefined)}
-          message="解析未完成，比赛信息已保存"
-          description={`${parseError} 当前页面已经绑定到同一场比赛，再次点击“重新解析”不会创建重复比赛。`}
-          style={{ marginBottom: 12 }}
-        />
-      ) : null}
+        {parseError ? (
+          <Alert
+            type="error"
+            showIcon
+            closable
+            onClose={() => setParseError(undefined)}
+            message="解析未完成，比赛信息已保存"
+            description={`${parseError} 当前页面已经绑定到同一场比赛，再次点击“重新解析”不会创建重复比赛。`}
+            style={{ marginBottom: 12 }}
+          />
+        ) : null}
 
-      <Button
-        type="primary"
-        htmlType="submit"
-        icon={<Wand2 size={16} />}
-        loading={submitting}
-        disabled={submitting || recognizing}
-      >
-        {submitPhase === "saving"
-          ? "正在保存比赛信息"
-          : submitPhase === "parsing"
-            ? `DeepSeek 解析中（${parseElapsedSeconds} 秒）`
-            : parseFailed
-              ? "重新解析"
-              : editingMatchDayId
-                ? "保存修改并重新解析"
-                : "保存并解析"}
-      </Button>
-      <Button
-        style={{ marginLeft: 8 }}
-        icon={<Send size={16} />}
-        onClick={() => form.submit()}
-        loading={submitting}
-        disabled={submitting || recognizing}
-      >
-        {parseFailed ? "重新解析并进入确认" : "进入确认"}
-      </Button>
+        <div className="toolbar">
+          <Button
+            type="primary"
+            htmlType="submit"
+            icon={<Wand2 size={16} />}
+            loading={submitting}
+            disabled={submitting || recognizing}
+          >
+            {submitPhase === "saving"
+              ? "正在保存比赛信息"
+              : submitPhase === "parsing"
+                ? `DeepSeek 解析中（${parseElapsedSeconds} 秒）`
+                : parseFailed
+                  ? "重新解析"
+                  : editingMatchDayId
+                    ? "保存修改并重新解析"
+                    : "保存并解析"}
+          </Button>
+          <Button
+            icon={<Send size={16} />}
+            onClick={() => form.submit()}
+            loading={submitting}
+            disabled={submitting || recognizing}
+          >
+            {parseFailed ? "重新解析并进入确认" : "进入确认"}
+          </Button>
+        </div>
+      </section>
     </Form>
   );
 }

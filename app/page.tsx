@@ -1,13 +1,13 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { App, Button, Drawer, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Tag } from "antd";
+import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Tag } from "antd";
 import {
-  Activity, ArrowRight, CalendarCheck2, ChevronDown, ChevronUp, Handshake, Images,
-  LockKeyhole, Medal, RefreshCw, ScrollText, Search, Shield, Sparkles, Target, TrendingUp, Trophy, UsersRound
+  Activity, ArrowRight, CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake, Images,
+  LockKeyhole, Medal, Menu, RefreshCw, Search, Shield, Shirt, Target, TrendingUp, Trophy, UsersRound
 } from "lucide-react";
 import { RankingRulesModal } from "@/components/RankingRulesModal";
 import type { Player, PlayerStats, Season, TeamPhoto, TeamSetting } from "@/lib/client-types";
@@ -71,9 +71,14 @@ type RankingDefinition = {
 
 const TEAM_NAME = "灵眸GPU";
 const ROSTER_PREVIEW_COUNT = 12;
+const navigation = [
+  { href: "#rankings", label: "赛季榜单" },
+  { href: "#latest", label: "最近比赛" },
+  { href: "#gallery", label: "球队风采" },
+  { href: "#players", label: "球员阵容" }
+];
 const avatarPalettes = [
-  ["#155eef", "#53b1fd"], ["#004eeb", "#2e90fa"], ["#3538cd", "#8098f9"],
-  ["#026aa2", "#36bffa"], ["#175cd3", "#84caff"], ["#194185", "#528bff"]
+  ["#dbebff", "#173f9e"], ["#e2e6fd", "#343d93"], ["#d2f2f7", "#075d76"], ["#dce5f0", "#294566"]
 ];
 const teamLabels: Record<TeamResultSummary["teamColor"], string> = {
   RED: "红队", GREEN: "绿队", BLUE: "蓝队", WHITE: "白队"
@@ -82,7 +87,7 @@ const teamLabels: Record<TeamResultSummary["teamColor"], string> = {
 function avatarStyle(name: string): CSSProperties {
   const hash = Array.from(name).reduce((sum, char) => sum + char.charCodeAt(0), 0);
   const palette = avatarPalettes[hash % avatarPalettes.length];
-  return { background: "linear-gradient(135deg, " + palette[0] + ", " + palette[1] + ")" };
+  return { backgroundColor: palette[0], color: palette[1] };
 }
 function avatarLabel(name: string) {
   const trimmed = name.trim();
@@ -95,17 +100,87 @@ function formatRate(value?: number) {
   return (value ?? 0).toFixed(2);
 }
 function formatMatchDate(value: string) {
-  return new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "short" }).format(new Date(value));
+  const date = new Date(value);
+  return date.toLocaleDateString("zh-CN", { month: "long", day: "numeric" }) + " " +
+    date.toLocaleDateString("zh-CN", { weekday: "short" });
 }
-function PlayerAvatar({ player, className, showJersey }: { player: Player; className: string; showJersey?: boolean }) {
-  const avatarSrc = getDisplayImageUrl(player.avatarUrl);
+function ClubMark({ logoUrl }: { logoUrl: string }) {
+  const [brokenLogo, setBrokenLogo] = useState("");
+  return (
+    <span className="club-mark" aria-hidden="true">
+      {logoUrl && brokenLogo !== logoUrl
+        ? <img src={logoUrl} alt="" onError={() => setBrokenLogo(logoUrl)} />
+        : <Trophy size={28} />}
+    </span>
+  );
+}
+
+function PlayerAvatar({ player, className, showJersey }: {
+  player: Pick<Player, "name" | "avatarUrl" | "jerseyNumber">;
+  className: string;
+  showJersey?: boolean;
+}) {
+  const src = getDisplayImageUrl(player.avatarUrl);
+  const [failedSrc, setFailedSrc] = useState("");
   return (
     <span className={className} style={avatarStyle(player.name)}>
-      {avatarSrc ? <img src={avatarSrc} alt={player.name} loading="lazy" /> : avatarLabel(player.name)}
+      {src && src !== failedSrc
+        ? <img src={src} alt="" loading="lazy" onError={() => setFailedSrc(src)} />
+        : <span aria-hidden="true">{avatarLabel(player.name)}</span>}
       {showJersey && player.jerseyNumber ? <small className="public-jersey">#{player.jerseyNumber}</small> : null}
     </span>
   );
 }
+
+function matchesPlayer(player: Player, keyword: string) {
+  return [player.name, player.position, player.jerseyNumber]
+    .some((value) => value != null && String(value).toLocaleLowerCase("zh-CN").includes(keyword));
+}
+
+function PlayerLookup({ players, onOpenPlayer }: {
+  players: Player[];
+  onOpenPlayer: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const keyword = query.trim().toLocaleLowerCase("zh-CN");
+  const options = keyword ? players.filter((player) => matchesPlayer(player, keyword)).map((player) => ({
+    value: player.id,
+    label: (
+      <span className="club-lookup-item">
+        <PlayerAvatar player={player} className="public-mini-avatar" />
+        <strong>{player.name}</strong>
+        <span>{[player.jerseyNumber ? "#" + player.jerseyNumber : "", player.position, player.status === "INACTIVE" ? "停用" : ""].filter(Boolean).join(" · ")}</span>
+      </span>
+    )
+  })) : [];
+
+  return (
+    <AutoComplete
+      className="club-lookup"
+      popupClassName="club-lookup-menu"
+      value={query}
+      options={options}
+      onChange={setQuery}
+      onSelect={(id) => {
+        setQuery("");
+        // Let AutoComplete restore input focus before the drawer takes focus.
+        window.setTimeout(() => onOpenPlayer(id), 0);
+      }}
+      filterOption={false}
+      virtual={false}
+      notFoundContent={keyword ? "没有匹配的球员，试试其他姓名、号码或位置" : null}
+    >
+      <Input
+        aria-label="查找球员"
+        prefix={<Search size={19} />}
+        placeholder="搜索球员姓名、号码或位置"
+        allowClear
+        autoComplete="off"
+      />
+    </AutoComplete>
+  );
+}
+
 function safeAverage(total: number, appearances: number) {
   return appearances > 0 ? total / appearances : 0;
 }
@@ -131,59 +206,93 @@ function rankGoalkeeperRows(rows: PlayerStats[]) {
 }
 
 function RankingBoard({
-  definition, expanded, onToggleExpanded, onOpenPlayer
+  definition, scope, expanded, onToggleExpanded, onOpenPlayer
 }: {
   definition: RankingDefinition;
+  scope: RankingScope;
   expanded: boolean;
   onToggleExpanded: () => void;
   onOpenPlayer: (playerId: string) => void;
 }) {
-  const formatter = definition.formatter ?? String;
-  const podium = definition.rows.slice(0, 3);
-  const remainingRows = expanded ? definition.rows.slice(3) : definition.rows.slice(3, 10);
-  if (!definition.rows.length) {
-    return <section className="public-ranking-board public-ranking-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={definition.emptyText ?? "本赛季暂无该项数据"} /></section>;
+  const { rows, valueGetter, metricLabel, formatter = String } = definition;
+  if (!rows.length) {
+    return <div className="public-ranking-board public-ranking-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={definition.emptyText ?? "本赛季暂无该项数据"} /></div>;
   }
+  const leadingValue = valueGetter(rows[0]);
   return (
-    <section className="public-ranking-board">
-      <div className="public-podium" aria-label={definition.title + "前三名"}>
-        {podium.map((row, index) => {
-          const player: Player = { id: row.playerId, name: row.name, avatarUrl: row.avatarUrl, status: "ACTIVE" };
+    <div className="public-ranking-board">
+      <ol className="public-ranking-list" aria-label={definition.title}>
+        {(expanded ? rows : rows.slice(0, 10)).map((row, index) => {
+          const value = valueGetter(row);
+          const appearances = scope === "internal" ? row.internalAppearances : scope === "external" ? row.externalAppearances : row.totalAppearances;
           return (
-            <button className={"public-podium-card public-podium-rank-" + (index + 1)} key={row.playerId} type="button" onClick={() => onOpenPlayer(row.playerId)}>
-              <span className="public-podium-medal">{index + 1}</span>
-              <PlayerAvatar player={player} className="public-podium-avatar" />
-              <strong>{row.name}</strong>
-              <span className="public-podium-value">{formatter(definition.valueGetter(row))}<small>{definition.metricLabel}</small></span>
-            </button>
+            <li key={row.playerId}>
+              <button className="public-ranking-row" type="button" onClick={() => onOpenPlayer(row.playerId)}>
+                <span className="public-rank-index">{index + 1}</span>
+                <PlayerAvatar player={row} className="public-mini-avatar" />
+                <strong className="public-rank-name">{row.name}</strong>
+                <span className="public-rank-context">
+                  {metricLabel === "场" ? row.position : "出勤 " + appearances + " 场"}
+                </span>
+                <span className="public-rank-track" aria-hidden="true">
+                  <span style={{ width: (leadingValue > 0 ? Math.max(0, value) / leadingValue * 100 : 0) + "%" }} />
+                </span>
+                <span className="public-rank-value">{formatter(value)}<small>{metricLabel}</small></span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            </li>
           );
         })}
-      </div>
-      {remainingRows.length ? (
-        <div className="public-ranking-list">
-          {remainingRows.map((row, index) => {
-            const player: Player = { id: row.playerId, name: row.name, avatarUrl: row.avatarUrl, status: "ACTIVE" };
-            return (
-              <button className="public-ranking-row" key={row.playerId} type="button" onClick={() => onOpenPlayer(row.playerId)}>
-                <span className="public-rank-index">{index + 4}</span>
-                <PlayerAvatar player={player} className="public-mini-avatar" />
-                <span className="public-rank-name">{row.name}</span>
-                <span className="public-rank-value">{formatter(definition.valueGetter(row))}<small>{definition.metricLabel}</small></span>
-              </button>
-            );
-          })}
-        </div>
+      </ol>
+      {rows.length > 10 ? (
+        <button type="button" className="public-ranking-more" onClick={onToggleExpanded} aria-expanded={expanded}>
+          {expanded ? "收起榜单" : "查看全部 " + rows.length + " 人"}
+          {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
       ) : null}
-      {definition.rows.length > 10 ? (
-        <Button type="text" className="public-ranking-more" icon={expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />} onClick={onToggleExpanded} aria-expanded={expanded}>
-          {expanded ? "收起榜单" : "查看全部 " + definition.rows.length + " 人"}
-        </Button>
-      ) : null}
+    </div>
+  );
+}
+
+function LatestMatch({ match }: { match?: PublicMatchDaySummary }) {
+  return (
+    <section className="club-panel club-latest" id="latest">
+      <h2><CalendarDays />最近比赛</h2>
+      {match ? (
+        <>
+          <div className="club-match-meta">
+            <time dateTime={match.date.slice(0, 10)}>{formatMatchDate(match.date)}</time>
+            <span>{match.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(match.internalFormat)) : "队外赛"}</span>
+          </div>
+          {match.type === "INTERNAL" ? (
+            <>
+              <ol className="club-results">
+                {[...match.teamResults].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).map((result) => (
+                  <li key={result.teamColor} className={"kit-" + result.teamColor.toLowerCase()}>
+                    <Shirt size={38} strokeWidth={1.4} aria-hidden="true" />
+                    <span>{teamLabels[result.teamColor]}</span>
+                    <strong>{result.matchPoints}<small>分</small></strong>
+                    {result.rank ? <span>第 {result.rank} 名</span> : null}
+                  </li>
+                ))}
+              </ol>
+              <Link className="club-match-link" href={"/matchdays/" + match.id + "/share"}>
+                查看赛后战报 <ArrowRight size={17} />
+              </Link>
+            </>
+          ) : (
+            <div className="club-external">
+              <span><strong>{match.goalCount}</strong> 粒进球</span>
+              <span><strong>{match.playerCount}</strong> 人出勤</span>
+            </div>
+          )}
+        </>
+      ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本赛季还没有已确认比赛" />}
     </section>
   );
 }
 
-function TeamGallery({ photos }: { photos: TeamPhoto[] }) {
+function TeamGallery({ photos, onImageError }: { photos: TeamPhoto[]; onImageError: (event: React.SyntheticEvent<HTMLImageElement>) => void }) {
   const [previewPhoto, setPreviewPhoto] = useState<TeamPhoto>();
   const visiblePhotos = photos.slice(0, 7);
   return (
@@ -192,8 +301,8 @@ function TeamGallery({ photos }: { photos: TeamPhoto[] }) {
         <div className="public-gallery-grid">
           {visiblePhotos.map((photo, index) => (
             <button className={"public-gallery-item " + (index === 0 ? "public-gallery-featured" : "")} key={photo.id} type="button" onClick={() => setPreviewPhoto(photo)}>
-              <img src={getDisplayImageUrl(photo.imageUrl)} alt={photo.caption ?? "球队风采 " + (index + 1)} loading={index === 0 ? "eager" : "lazy"} />
-              <span className="public-gallery-shade" />
+              <img src={getDisplayImageUrl(photo.imageUrl)} alt={photo.caption ?? "球队风采 " + (index + 1)} loading="lazy" onError={onImageError} />
+              {photo.caption || (index === visiblePhotos.length - 1 && photos.length > visiblePhotos.length) ? <span className="public-gallery-shade" /> : null}
               {photo.caption ? <strong>{photo.caption}</strong> : null}
               {index === visiblePhotos.length - 1 && photos.length > visiblePhotos.length ? <span className="public-gallery-more">+{photos.length - visiblePhotos.length}</span> : null}
             </button>
@@ -212,7 +321,9 @@ export default function PublicTeamPage() {
   const router = useRouter();
   const { message } = App.useApp();
   const [overview, setOverview] = useState<PublicOverview>();
-  const [seasonId, setSeasonId] = useState<string>();
+  const seasonId = overview?.selectedSeasonId;
+  const [failedSeasonId, setFailedSeasonId] = useState<string>();
+  const loadVersion = useRef(0);
   const [rankingScope, setRankingScope] = useState<RankingScope>("all");
   const [activeRankingKey, setActiveRankingKey] = useState("all-goals");
   const [rankingExpanded, setRankingExpanded] = useState(false);
@@ -226,28 +337,32 @@ export default function PublicTeamPage() {
   const [loginLoading, setLoginLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>();
+  const [hiddenPhotos, setHiddenPhotos] = useState<string[]>([]);
 
   async function load(nextSeasonId?: string, initial = false) {
+    const version = ++loadVersion.current;
+    const params = new URLSearchParams(window.location.search);
+    const querySeasonId = nextSeasonId ?? (initial ? params.get("season") ?? undefined : seasonId);
     setLoading(true);
+    setLoadError(undefined);
     try {
-      setLoadError(undefined);
-      const querySeasonId =
-        nextSeasonId ??
-        (initial && typeof window !== "undefined"
-          ? new URLSearchParams(window.location.search).get("season") ?? undefined
-          : seasonId);
       const query = querySeasonId ? "?seasonId=" + encodeURIComponent(querySeasonId) : "";
       const data = await requestJson<PublicOverview>("/api/public/overview" + query);
+      if (version !== loadVersion.current) return;
       setOverview(data);
-      setSeasonId(data.selectedSeasonId);
-      if (initial && typeof window !== "undefined") {
-        const playerId = new URLSearchParams(window.location.search).get("player");
+      setHiddenPhotos([]);
+      if (initial) {
+        const playerId = params.get("player");
         if (playerId) setSelectedPlayer(data.players.find((player) => player.id === playerId));
+      } else {
+        syncUrl(data.selectedSeasonId, selectedPlayer?.id);
       }
     } catch (error) {
+      if (version !== loadVersion.current) return;
+      setFailedSeasonId(querySeasonId);
       setLoadError(error instanceof Error ? error.message : "加载球队数据失败");
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
   }
 
@@ -281,7 +396,11 @@ export default function PublicTeamPage() {
   const stats = overview?.stats ?? [];
   const activities = overview?.activities ?? [];
   const matchDays = overview?.matches ?? [];
-  const teamPhotos = overview?.photos ?? [];
+  const teamPhotos = (overview?.photos ?? []).filter((photo) => !hiddenPhotos.includes(getDisplayImageUrl(photo.imageUrl)));
+  function hideBrokenPhoto(event: React.SyntheticEvent<HTMLImageElement>) {
+    const src = event.currentTarget.getAttribute("src");
+    if (src) setHiddenPhotos((prev) => prev.includes(src) ? prev : [...prev, src]);
+  }
   const teamLogoUrl = getDisplayImageUrl(overview?.settings.logoUrl);
   const currentSeason = seasons.find((season) => season.id === seasonId);
   const latestMatch = matchDays[0];
@@ -319,9 +438,7 @@ export default function PublicTeamPage() {
       if (rosterMode === "active" && player.status !== "ACTIVE") return false;
       if (positionFilter !== "all" && player.position !== positionFilter) return false;
       if (!keyword) return true;
-      return [player.name, player.position, player.jerseyNumber?.toString()]
-        .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase("zh-CN").includes(keyword));
+      return matchesPlayer(player, keyword);
     });
   }, [allPlayerCards, playerSearch, positionFilter, rosterMode]);
 
@@ -405,12 +522,10 @@ export default function PublicTeamPage() {
     [matchDays, players, stats]
   );
 
-  const heroStyle = teamPhotos[0]
-    ? ({
-        "--public-hero-image":
-          "url(" + JSON.stringify(getDisplayImageUrl(teamPhotos[0].imageUrl)) + ")"
-      } as CSSProperties)
-    : undefined;
+  function selectRanking(key: string) {
+    setActiveRankingKey(key);
+    setRankingExpanded(false);
+  }
 
   function syncUrl(nextSeasonId?: string, playerId?: string) {
     if (typeof window === "undefined") return;
@@ -438,10 +553,9 @@ export default function PublicTeamPage() {
   function changeRankingScope(value: string | number) {
     const nextScope = value as RankingScope;
     setRankingScope(nextScope);
-    setActiveRankingKey(
+    selectRanking(
       nextScope === "all" ? "all-goals" : nextScope === "internal" ? "internal-points" : "external-goals"
     );
-    setRankingExpanded(false);
   }
 
   const selectedStats = selectedPlayer ? statsByPlayerId.get(selectedPlayer.id) : undefined;
@@ -451,125 +565,73 @@ export default function PublicTeamPage() {
   return (
     <main className="public-page" id="top">
       <header className="public-topbar">
-        <a className="public-brand" href="#top" aria-label={TEAM_NAME + " 首页"}>
-          <span className={"public-brand-mark" + (teamLogoUrl ? " has-team-logo" : "")}>
-            {teamLogoUrl ? <img src={teamLogoUrl} alt="" /> : <Trophy size={20} />}
-          </span>
-          <span><strong>{TEAM_NAME}</strong><small>球队数据统计</small></span>
-        </a>
-        <nav className="public-nav" aria-label="前台导航">
-          <a href="#rankings">榜单</a>
-          <a href="#gallery">风采</a>
-          <a href="#players">球员</a>
-          <Button type="text" className="public-admin-button" icon={<Shield size={15} />} onClick={() => setLoginOpen(true)}>后台</Button>
-        </nav>
+        <div className="club-container">
+          <a className="club-brand" href="#top" aria-label={TEAM_NAME + " 首页"}>
+            <ClubMark logoUrl={teamLogoUrl} />
+            <span><strong>{TEAM_NAME}</strong><small>FOOTBALL CLUB</small></span>
+          </a>
+          <nav className="public-nav" aria-label="前台导航">
+            {navigation.map(({ href, label }) => <a key={href} href={href}>{label}</a>)}
+          </nav>
+          <div className="club-header-actions">
+            <label className="club-season">
+              <CalendarDays size={17} aria-hidden="true" />
+              <select
+                value={seasonId ?? ""}
+                onChange={(event) => void load(event.target.value)}
+                aria-label="选择赛季"
+                disabled={loading || !seasons.length}
+              >
+                {!seasons.length ? <option value="">选择赛季</option> : null}
+                {seasons.map((season) => <option key={season.id} value={season.id}>{season.name}</option>)}
+              </select>
+              <ChevronDown size={16} aria-hidden="true" />
+            </label>
+            <button className="public-admin-button" type="button" onClick={() => setLoginOpen(true)}>
+              <Shield size={16} />后台
+            </button>
+            <Dropdown
+              trigger={["click"]}
+              placement="bottomRight"
+              menu={{
+                items: [
+                  ...navigation.map(({ href, label }) => ({ key: href, label: <a href={href}>{label}</a> })),
+                  { type: "divider" },
+                  { key: "admin", label: "后台", icon: <Shield size={16} />, onClick: () => setLoginOpen(true) }
+                ],
+                className: "club-mobile-menu"
+              }}
+            >
+              <button className="club-menu" type="button" aria-label="打开导航"><Menu size={22} /></button>
+            </Dropdown>
+          </div>
+        </div>
       </header>
 
-      <section className="public-hero" style={heroStyle}>
-        <div className="public-hero-copy">
-          <span className="public-season-badge"><Sparkles size={14} />{currentSeason?.name ?? "球队数据中心"}</span>
-          <div className="public-hero-identity">
-            <div>
-              <h1>{TEAM_NAME}</h1>
-              <p>球队数据统计</p>
-            </div>
-            <div className={"public-hero-logo" + (teamLogoUrl ? "" : " is-placeholder")}>
-              {teamLogoUrl ? <img src={teamLogoUrl} alt="灵眸GPU 球队 Logo" /> : <Trophy size={54} aria-label="球队 Logo 占位图" />}
-            </div>
+      <div className="club-container">
+        <section className="club-banner" aria-label="球队数据中心">
+          {teamPhotos[0] ? (
+            <img className="club-cover" src={getDisplayImageUrl(teamPhotos[0].imageUrl)} alt="" onError={hideBrokenPhoto} />
+          ) : null}
+          <h1>球队数据中心</h1>
+          <PlayerLookup players={players} onOpenPlayer={openPlayer} />
+        </section>
+
+        {loadError ? (
+          <div className="public-alert" role="alert">
+            <span>{loadError}</span>
+            <Button type="link" icon={<RefreshCw size={15} />} onClick={() => void load(failedSeasonId, !overview)}>重新加载</Button>
           </div>
-          <div className="public-hero-actions">
-            <a className="public-primary-link" href="#rankings">查看赛季榜单 <ArrowRight size={16} /></a>
-            <a className="public-secondary-link" href="#players">寻找球员</a>
-            <button className="public-secondary-link public-rules-trigger" type="button" onClick={() => setRulesOpen(true)}>
-              <ScrollText size={16} />规则
-            </button>
-          </div>
-        </div>
+        ) : null}
 
-        <aside className="public-latest-card">
-          <div className="public-latest-header">
-            <span>最近比赛</span>
-            <Select
-              className="public-season-select"
-              value={seasonId}
-              options={seasons.map((season) => ({ label: season.name, value: season.id }))}
-              onChange={(value) => {
-                setSeasonId(value);
-                syncUrl(value, selectedPlayer?.id);
-                void load(value);
-              }}
-              placeholder="选择赛季"
-              aria-label="选择赛季"
-            />
-          </div>
-          {latestMatch ? (
-            <>
-              <div className="public-latest-meta">
-                <CalendarCheck2 size={18} />
-                <div>
-                  <strong>{formatMatchDate(latestMatch.date)}</strong>
-                  <span>{latestMatch.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(latestMatch.internalFormat)) : "队外赛"}</span>
-                </div>
-              </div>
-              {latestMatch.type === "INTERNAL" && latestMatch.teamResults.length ? (
-                <div className={"public-team-results" + (latestMatch.teamResults.length === 4 ? " is-four-team" : "")}>
-                  {[...latestMatch.teamResults]
-                    .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
-                    .map((result) => (
-                      <div className={"public-team-result public-team-" + result.teamColor.toLowerCase()} key={result.teamColor}>
-                        <span>{result.rank ? "第" + result.rank + "名" : "完成"}</span>
-                        <strong>{teamLabels[result.teamColor]}</strong>
-                        <b>{result.matchPoints} 分</b>
-                      </div>
-                    ))}
-                </div>
-              ) : (
-                <div className="public-external-summary">
-                  <strong>{latestMatch.goalCount}</strong>
-                  <span>粒进球 · {latestMatch.playerCount} 人出勤</span>
-                </div>
-              )}
-              {latestMatch.type === "INTERNAL" ? (
-                <Link className="public-match-link" href={"/matchdays/" + latestMatch.id + "/share"}>
-                  查看赛后战报 <ArrowRight size={15} />
-                </Link>
-              ) : null}
-            </>
-          ) : (
-            <div className="public-latest-empty"><CalendarCheck2 size={24} /><span>本赛季还没有已确认比赛</span></div>
-          )}
-        </aside>
-      </section>
-
-      {loadError ? (
-        <div className="public-alert">
-          <span>{loadError}</span>
-          <Button type="link" icon={<RefreshCw size={15} />} onClick={() => load(seasonId)}>重新加载</Button>
-        </div>
-      ) : null}
-
-      {loading && !overview ? (
-        <div className="public-loading-shell"><Skeleton active paragraph={{ rows: 8 }} /></div>
-      ) : (
-        <>
-          <section className="public-summary-grid" aria-label="赛季概览">
-            <div className="public-summary-card"><span className="public-summary-icon"><UsersRound size={20} /></span><div><span>活跃球员</span><strong>{summary.players}</strong></div></div>
-            <div className="public-summary-card"><span className="public-summary-icon"><CalendarCheck2 size={20} /></span><div><span>已确认比赛</span><strong>{summary.confirmedMatchDays}</strong></div></div>
-            <div className="public-summary-card"><span className="public-summary-icon"><Target size={20} /></span><div><span>赛季总进球</span><strong>{summary.goals}</strong></div></div>
-            <div className="public-summary-card"><span className="public-summary-icon"><Handshake size={20} /></span><div><span>赛季总助攻</span><strong>{summary.assists}</strong></div></div>
-          </section>
-
-          {seasons.length === 0 ? (
-            <section className="public-section public-empty-section"><Empty description="还没有可展示的赛季数据" /></section>
-          ) : (
-            <>
-              <section className="public-section" id="rankings">
-                <div className="public-section-heading">
-                  <div>
-                    <span className="public-eyebrow">SEASON LEADERS</span>
-                    <h2>赛季榜单</h2>
-                    <p>切换数据范围和榜单类型，快速查看本赛季领先球员。</p>
-                  </div>
+        {!overview ? (
+          !loadError ? <div className="public-loading-shell"><Skeleton active paragraph={{ rows: 8 }} /></div> : null
+        ) : (
+          <>
+            <div className="club-dashboard">
+              <section className="club-panel club-rankings" id="rankings" aria-busy={loading}>
+                <div className="club-ranking-controls">
+                  <h2><Trophy />赛季榜单</h2>
                   <Segmented
                     value={rankingScope}
                     options={[
@@ -579,103 +641,123 @@ export default function PublicTeamPage() {
                     ]}
                     onChange={changeRankingScope}
                   />
+                  <button className="public-rules-trigger" type="button" onClick={() => setRulesOpen(true)}>
+                    <CircleHelp size={16} />规则
+                  </button>
                 </div>
-
-                <div className="public-ranking-shell">
-                  <div className="public-ranking-tabs" role="tablist" aria-label="选择榜单">
-                    {rankingDefinitions.map((definition) => (
-                      <button
-                        key={definition.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={definition.key === activeRanking.key}
-                        className={definition.key === activeRanking.key ? "is-active" : ""}
-                        onClick={() => {
-                          setActiveRankingKey(definition.key);
-                          setRankingExpanded(false);
-                        }}
-                      >
-                        {definition.icon}<span>{definition.title}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="public-active-ranking-title">
-                    <div><h3>{activeRanking.title}</h3><p>{activeRanking.description}</p></div>
-                    <Tag color="blue">数据实时重算</Tag>
-                  </div>
-                  <RankingBoard
-                    definition={activeRanking}
-                    expanded={rankingExpanded}
-                    onToggleExpanded={() => setRankingExpanded((value) => !value)}
-                    onOpenPlayer={openPlayer}
-                  />
+                <div className="public-ranking-tabs" role="tablist" aria-label="选择榜单" key={rankingScope}>
+                  {rankingDefinitions.map((definition, index) => (
+                    <button
+                      key={definition.key}
+                      id={"tab-" + definition.key}
+                      type="button"
+                      role="tab"
+                      title={definition.description}
+                      aria-controls="ranking-panel"
+                      aria-selected={definition.key === activeRanking.key}
+                      tabIndex={definition.key === activeRanking.key ? 0 : -1}
+                      onClick={() => selectRanking(definition.key)}
+                      onKeyDown={(event) => {
+                        const count = rankingDefinitions.length;
+                        const next = {
+                          ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1
+                        }[event.key];
+                        if (next === undefined) return;
+                        event.preventDefault();
+                        const key = rankingDefinitions[next].key;
+                        selectRanking(key);
+                        document.getElementById("tab-" + key)?.focus();
+                      }}
+                    >
+                      {definition.icon}<span>{definition.title}</span>
+                    </button>
+                  ))}
+                </div>
+                <div role="tabpanel" id="ranking-panel" aria-labelledby={"tab-" + activeRanking.key}>
+                  {!currentSeason ? <Empty description="还没有可展示的赛季数据" /> : (
+                    <RankingBoard
+                      definition={activeRanking}
+                      scope={rankingScope}
+                      expanded={rankingExpanded}
+                      onToggleExpanded={() => setRankingExpanded((value) => !value)}
+                      onOpenPlayer={openPlayer}
+                    />
+                  )}
                 </div>
               </section>
 
-              <section className="public-section" id="gallery">
-                <div className="public-section-heading">
-                  <div><span className="public-eyebrow">TEAM MOMENTS</span><h2>球队风采</h2><p>比赛、训练和聚会中的精彩瞬间。</p></div>
-                  <span className="public-section-count">{teamPhotos.length} 张照片</span>
+              <aside className="club-sidebar">
+                <LatestMatch match={latestMatch} />
+                <section className="club-panel club-summary">
+                  <h2><ChartNoAxesColumn />赛季概览</h2>
+                  <dl>
+                    <div><dt><UsersRound />活跃球员</dt><dd>{summary.players}</dd></div>
+                    <div><dt><CalendarCheck2 />已确认比赛</dt><dd>{summary.confirmedMatchDays}</dd></div>
+                    <div><dt><Target />赛季总进球</dt><dd>{summary.goals}</dd></div>
+                    <div><dt><Handshake />赛季总助攻</dt><dd>{summary.assists}</dd></div>
+                  </dl>
+                </section>
+              </aside>
+            </div>
+
+            <section className="public-section" id="gallery">
+              <div className="public-section-heading">
+                <div><h2>球队风采</h2><p>比赛、训练和聚会中的精彩瞬间。</p></div>
+                <span className="public-section-count">{teamPhotos.length} 张照片</span>
+              </div>
+              <TeamGallery photos={teamPhotos} onImageError={hideBrokenPhoto} />
+            </section>
+
+            <section className="public-section" id="players">
+              <div className="public-section-heading public-roster-heading">
+                <div><h2>球员阵容</h2><p>搜索姓名、号码或位置，点击球员查看赛季表现。</p></div>
+                <span className="public-section-count">{filteredPlayerCards.length} 名球员</span>
+              </div>
+              <div className="public-roster-toolbar">
+                <Input prefix={<Search size={16} />} allowClear value={playerSearch} onChange={(event) => setPlayerSearch(event.target.value)} placeholder="搜索球员、号码或位置" aria-label="搜索球员" />
+                <Select
+                  value={positionFilter}
+                  onChange={setPositionFilter}
+                  options={[{ label: "全部位置", value: "all" }, ...positions.map((position) => ({ label: position, value: position }))]}
+                  aria-label="按位置筛选球员"
+                />
+                <Segmented value={rosterMode} options={[{ label: "活跃", value: "active" }, { label: "全部", value: "all" }]} onChange={(value) => setRosterMode(value as "active" | "all")} />
+              </div>
+
+              {visiblePlayerCards.length ? (
+                <div className="public-roster-grid">
+                  {visiblePlayerCards.map(({ player, stats: playerStats }) => (
+                    <button className="public-player-card" key={player.id} type="button" onClick={() => openPlayer(player.id)}>
+                      <PlayerAvatar player={player} className="public-avatar" showJersey />
+                      <strong>{player.name}</strong>
+                      <span>{player.position ?? "球员"}</span>
+                      <div className="public-player-metrics">
+                        <span><b>{playerStats?.internalSeasonPoints ?? 0}</b>积分</span>
+                        <span><b>{playerStats?.totalGoals ?? 0}</b>进球</span>
+                        <span><b>{playerStats?.totalAssists ?? 0}</b>助攻</span>
+                      </div>
+                    </button>
+                  ))}
                 </div>
-                <TeamGallery photos={teamPhotos} />
-              </section>
+              ) : (
+                <div className="public-roster-empty"><Empty description="没有找到符合条件的球员" /></div>
+              )}
 
-              <section className="public-section" id="players">
-                <div className="public-section-heading public-roster-heading">
-                  <div><span className="public-eyebrow">OUR SQUAD</span><h2>球员阵容</h2><p>搜索姓名、号码或位置，点击球员查看赛季表现。</p></div>
-                  <span className="public-section-count">{filteredPlayerCards.length} 名球员</span>
-                </div>
-                <div className="public-roster-toolbar">
-                  <Input prefix={<Search size={16} />} allowClear value={playerSearch} onChange={(event) => setPlayerSearch(event.target.value)} placeholder="搜索球员、号码或位置" aria-label="搜索球员" />
-                  <Select
-                    value={positionFilter}
-                    onChange={setPositionFilter}
-                    options={[{ label: "全部位置", value: "all" }, ...positions.map((position) => ({ label: position, value: position }))]}
-                    aria-label="按位置筛选球员"
-                  />
-                  <Segmented value={rosterMode} options={[{ label: "活跃", value: "active" }, { label: "全部", value: "all" }]} onChange={(value) => setRosterMode(value as "active" | "all")} />
-                </div>
+              {!playerSearch.trim() && positionFilter === "all" && filteredPlayerCards.length > ROSTER_PREVIEW_COUNT ? (
+                <Button className="public-roster-more" icon={rosterExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />} onClick={() => setRosterExpanded((value) => !value)}>
+                  {rosterExpanded ? "收起阵容" : "查看全部 " + filteredPlayerCards.length + " 名球员"}
+                </Button>
+              ) : null}
+            </section>
+          </>
+        )}
 
-                {visiblePlayerCards.length ? (
-                  <div className="public-roster-grid">
-                    {visiblePlayerCards.map(({ player, stats: playerStats }) => (
-                      <button className="public-player-card" key={player.id} type="button" onClick={() => openPlayer(player.id)}>
-                        <PlayerAvatar player={player} className="public-avatar" showJersey />
-                        <strong>{player.name}</strong>
-                        <span>{player.position ?? "球员"}</span>
-                        <div className="public-player-metrics">
-                          <span><b>{playerStats?.internalSeasonPoints ?? 0}</b>积分</span>
-                          <span><b>{playerStats?.totalGoals ?? 0}</b>进球</span>
-                          <span><b>{playerStats?.totalAssists ?? 0}</b>助攻</span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="public-roster-empty"><Empty description="没有找到符合条件的球员" /></div>
-                )}
-
-                {!playerSearch.trim() && positionFilter === "all" && filteredPlayerCards.length > ROSTER_PREVIEW_COUNT ? (
-                  <Button className="public-roster-more" icon={rosterExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />} onClick={() => setRosterExpanded((value) => !value)}>
-                    {rosterExpanded ? "收起阵容" : "查看全部 " + filteredPlayerCards.length + " 名球员"}
-                  </Button>
-                ) : null}
-              </section>
-            </>
-          )}
-        </>
-      )}
-
-      <footer className="public-footer">
-        <div className="public-brand public-footer-brand">
-          <span className={"public-brand-mark" + (teamLogoUrl ? " has-team-logo" : "")}>
-            {teamLogoUrl ? <img src={teamLogoUrl} alt="" /> : <Trophy size={18} />}
-          </span>
-          <span><strong>{TEAM_NAME}</strong><small>球队数据统计</small></span>
-        </div>
-        <p>所有榜单均根据已确认比赛事件实时计算。</p>
-        <Button type="text" icon={<RefreshCw size={14} />} onClick={() => load(seasonId)} loading={loading}>刷新数据</Button>
-      </footer>
+        <footer className="public-footer">
+          <a className="club-brand" href="#top"><ClubMark logoUrl={teamLogoUrl} /><strong>{TEAM_NAME}</strong></a>
+          <p>榜单根据已确认比赛和人工调整实时计算</p>
+          <Button type="text" icon={<RefreshCw size={14} />} onClick={() => void load(seasonId)} loading={loading}>刷新数据</Button>
+        </footer>
+      </div>
 
       <Drawer
         width="min(520px, 100vw)"
@@ -699,6 +781,7 @@ export default function PublicTeamPage() {
               <div><span>总进球</span><strong>{selectedStats?.totalGoals ?? 0}</strong></div>
               <div><span>总助攻</span><strong>{selectedStats?.totalAssists ?? 0}</strong></div>
               <div><span>总出勤</span><strong>{selectedStats?.totalAppearances ?? 0}</strong></div>
+              <div><span>总场均进球</span><strong>{formatRate(selectedStats?.goalsPerAppearance)}</strong></div>
             </div>
             <h3 className="public-detail-title">队内赛</h3>
             <div className="public-detail-grid">
@@ -714,7 +797,6 @@ export default function PublicTeamPage() {
               <div><span>进球</span><strong>{selectedStats?.externalGoals ?? 0}</strong></div>
               <div><span>助攻</span><strong>{selectedStats?.externalAssists ?? 0}</strong></div>
               <div><span>出勤</span><strong>{selectedStats?.externalAppearances ?? 0}</strong></div>
-              <div><span>总场均进球</span><strong>{formatRate(selectedStats?.goalsPerAppearance)}</strong></div>
             </div>
             <h3 className="public-detail-title">最近数据变动</h3>
             {selectedActivities.length > 0 ? (
@@ -743,7 +825,7 @@ export default function PublicTeamPage() {
         ) : null}
       </Drawer>
 
-      <RankingRulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <RankingRulesModal open={rulesOpen} initialScope={rankingScope} initialKey={activeRanking.key} onClose={() => setRulesOpen(false)} />
       <Modal title="管理员登录" open={loginOpen} footer={null} onCancel={() => setLoginOpen(false)} destroyOnClose>
         <Form<LoginValues> layout="vertical" onFinish={login}>
           <Form.Item name="username" label="管理员账号" rules={[{ required: true, message: "请输入管理员账号" }]}><Input autoComplete="username" /></Form.Item>

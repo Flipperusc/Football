@@ -7,22 +7,22 @@ import {
   App,
   Button,
   Checkbox,
-  Descriptions,
   Input,
   InputNumber,
   Modal,
   Select,
   Space,
-  Table,
   Tag,
   Typography
 } from "antd";
+import { RecordTable } from "@/components/RecordTable";
 import type { ColumnsType } from "antd/es/table";
 import { ArrowLeft, Plus, Save, Trash2 } from "lucide-react";
 import type { MatchDay, Player, TrialIdentityChoice, TrialResolutionResponse } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
 import { defaultEventTeam, inspectInternalEvents, type EventException } from "@/lib/match-events";
 import { MatchEventConfirmationModal } from "@/components/MatchEventConfirmationModal";
+import { TeamKit } from "@/components/ClubIdentity";
 import { TrialPlayersPanel } from "@/components/TrialPlayersPanel";
 import { assignAutomaticTrials } from "@/lib/ai/automatic-trials";
 import { resolveTrialReferences, type TrialDraft } from "@/lib/trial-players";
@@ -211,6 +211,10 @@ export default function ConfirmMatchDayPage() {
   const submitting = useRef(false);
   const [pendingEventConfirmation, setPendingEventConfirmation] = useState<{ confirmationToken?: string } | null>(null);
   const [eventConfirmationToken, setEventConfirmationToken] = useState<string>();
+  const [sourceOpen, setSourceOpen] = useState(false);
+  useEffect(() => {
+    setSourceOpen(window.matchMedia("(min-width: 960px)").matches);
+  }, []);
   const [confirmationError, setConfirmationError] = useState<string>();
   const [pendingTeamResults, setPendingTeamResults] = useState<TeamRankingPreview[]>([]);
   const [manualTeamRanks, setManualTeamRanks] = useState<Record<InternalTeamColor, number>>({
@@ -583,12 +587,12 @@ export default function ConfirmMatchDayPage() {
   }
 
   const gameColumns: ColumnsType<ParsedGame> = [
-    { title: "节次", dataIndex: "sectionNo", width: 80 },
+    { title: "节次", dataIndex: "sectionNo", width: 64, fixed: "left" },
     {
-      title: "队伍 A",
+      title: "队伍 A", width: 140,
       render: (_, game, index) => (
         <Select
-          style={{ width: 110 }}
+          aria-label={`第${game.sectionNo}节队伍A`} style={{ width: 110 }}
           value={game.teamA}
           options={internalTeamOptions(internalFormat)}
           onChange={(teamA) => updateGame(index, { teamA })}
@@ -596,10 +600,10 @@ export default function ConfirmMatchDayPage() {
       )
     },
     {
-      title: "队伍 B",
+      title: "队伍 B", width: 140,
       render: (_, game, index) => (
         <Select
-          style={{ width: 110 }}
+          aria-label={`第${game.sectionNo}节队伍B`} style={{ width: 110 }}
           value={game.teamB}
           options={internalTeamOptions(internalFormat)}
           onChange={(teamB) => updateGame(index, { teamB })}
@@ -607,21 +611,21 @@ export default function ConfirmMatchDayPage() {
       )
     },
     {
-      title: "A 得分",
+      title: "A 得分", width: 110, className: "score-input",
       render: (_, game, index) => (
-        <InputNumber min={0} value={game.scoreA} onChange={(scoreA) => updateGame(index, { scoreA: scoreA ?? 0 })} />
+        <InputNumber aria-label={`第${game.sectionNo}节A得分`} min={0} value={game.scoreA} onChange={(scoreA) => updateGame(index, { scoreA: scoreA ?? 0 })} />
       )
     },
     {
-      title: "B 得分",
+      title: "B 得分", width: 110, className: "score-input",
       render: (_, game, index) => (
-        <InputNumber min={0} value={game.scoreB} onChange={(scoreB) => updateGame(index, { scoreB: scoreB ?? 0 })} />
+        <InputNumber aria-label={`第${game.sectionNo}节B得分`} min={0} value={game.scoreB} onChange={(scoreB) => updateGame(index, { scoreB: scoreB ?? 0 })} />
       )
     },
     {
       title: "原文",
       render: (_, game, index) => (
-        <Input value={game.rawText} onChange={(event) => updateGame(index, { rawText: event.target.value })} />
+        <Input aria-label={`第${game.sectionNo}节原文`} value={game.rawText} onChange={(event) => updateGame(index, { rawText: event.target.value })} />
       )
     }
   ];
@@ -629,7 +633,7 @@ export default function ConfirmMatchDayPage() {
   const eventLabel = (row: EventRow, field: string) => "第" + (row.sectionNo ?? 0) + "节事件" + (row.eventIndex + 1) + field;
   const eventColumns: ColumnsType<EventRow> = [
     {
-      title: "事件类型", width: 125,
+      title: "事件类型", key: "type", width: 134,
       render: (_, row) => parsed?.matchType === "internal" ? (
         <Select aria-label={eventLabel(row, "类型")} style={{ width: 110 }} value={row.type} disabled={saving}
           options={[{ label: "普通进球", value: "goal" }, { label: "乌龙球", value: "own_goal" }]}
@@ -643,15 +647,15 @@ export default function ConfirmMatchDayPage() {
       ) : "普通进球"
     },
     {
-      title: "节次", width: 100,
+      title: "节次", key: "section", width: 116, fixed: "left",
       render: (_, row) => parsed?.matchType === "internal" ? (
-        <Select aria-label={eventLabel(row, "节次")} style={{ width: 82 }} value={row.sectionNo} disabled={saving}
+        <Select aria-label={eventLabel(row, "节次")} style={{ width: 92 }} value={row.sectionNo} disabled={saving}
           options={(parsed.games ?? []).map((game) => ({ label: "第 " + game.sectionNo + " 节", value: game.sectionNo }))}
           onChange={(sectionNo) => moveEvent(row, sectionNo)} />
       ) : "-"
     },
     {
-      title: "得分队伍", width: 145,
+      title: "得分队伍", key: "team", width: 136,
       render: (_, row) => {
         const game = parsed?.games?.[row.gameIndex ?? -1];
         if (parsed?.matchType !== "internal" || !game) return <Tag>队外</Tag>;
@@ -666,11 +670,11 @@ export default function ConfirmMatchDayPage() {
       }
     },
     {
-      title: "进球／乌龙球员", width: 180,
+      title: "进球／乌龙球员", key: "player", width: 168, fixed: "left",
       render: (_, row) => {
         const originalTeam = matchDay ? assignedTeamForPlayer(matchDay, row.scorer.playerId) : undefined;
         return <Space direction="vertical" size={4}>
-          <Select aria-label={eventLabel(row, "球员")} showSearch optionFilterProp="label" style={{ width: 160 }}
+          <Select aria-label={eventLabel(row, "球员")} showSearch optionFilterProp="label" style={{ width: 144 }}
             disabled={saving} value={row.scorer.trialPlayerId ? `trial:${row.scorer.trialPlayerId}` : row.scorer.playerId ?? undefined} options={participantOptions}
             status={!row.scorer.playerId && !row.scorer.trialPlayerId ? "error" : undefined}
             onChange={(playerId) => {
@@ -688,11 +692,11 @@ export default function ConfirmMatchDayPage() {
       }
     },
     {
-      title: "助攻球员", key: "assist", width: 180,
+      title: "助攻球员", key: "assist", width: 168,
       render: (_, row) => {
         const originalTeam = matchDay ? assignedTeamForPlayer(matchDay, row.assist?.playerId) : undefined;
         return <Space direction="vertical" size={4}>
-          <Select aria-label={eventLabel(row, "助攻")} allowClear showSearch optionFilterProp="label" style={{ width: 160 }}
+          <Select aria-label={eventLabel(row, "助攻")} allowClear showSearch optionFilterProp="label" style={{ width: 144 }}
             value={row.assist?.trialPlayerId ? `trial:${row.assist.trialPlayerId}` : row.assist?.playerId ?? undefined} options={participantOptions} disabled={saving || row.type === "own_goal"}
             placeholder={row.type === "own_goal" ? "乌龙球不计助攻" : "无助攻"}
             onChange={(playerId) => updateEvent(row, { assist: playerId ? eventPlayerRef(playerId, row.assist?.rawName) : null })} />
@@ -702,11 +706,11 @@ export default function ConfirmMatchDayPage() {
     },
     {
       title: "数量", width: 90,
-      render: (_, row) => <InputNumber aria-label={eventLabel(row, "数量")} min={1} precision={0} value={row.count} disabled={saving}
+      render: (_, row) => <InputNumber style={{ width: "100%" }} aria-label={eventLabel(row, "数量")} min={1} precision={0} value={row.count} disabled={saving}
         onChange={(count) => updateEvent(row, { count: count ?? 1 })} />
     },
     {
-      title: "需复核", width: 90,
+      title: "需复核", width: 72, align: "center",
       render: (_, row) => <Checkbox aria-label={eventLabel(row, "需复核")} checked={row.needsReview} disabled={saving}
         onChange={(event) => updateEvent(row, { needsReview: event.target.checked })} />
     },
@@ -716,7 +720,7 @@ export default function ConfirmMatchDayPage() {
         onChange={(event) => updateEvent(row, { rawText: event.target.value })} />
     },
     {
-      title: "操作", width: 180,
+      title: "操作", key: "actions", width: 146,
       render: (_, row) => <Space>
         {parsed?.matchType === "internal" && row.type === "goal" ? <Button size="small" disabled={saving} aria-label={eventLabel(row, "转为乌龙球")} onClick={() => {
           const game = parsed.games?.[row.gameIndex ?? -1];
@@ -727,6 +731,19 @@ export default function ConfirmMatchDayPage() {
       </Space>
     }
   ];
+
+  function columnsForEvents(ownGoal: boolean): ColumnsType<EventRow> {
+    const internal = parsed?.matchType === "internal";
+    return eventColumns
+      .filter(({ key }) => internal ? key !== (ownGoal ? "assist" : "type") : !["section", "type", "team"].includes(String(key)))
+      .sort((left, right) => Number(!!right.fixed) - Number(!!left.fixed))
+      .map((column) => {
+        const title = column.key === "player" ? (ownGoal ? "乌龙球员" : "进球球员")
+          : column.key === "team" && ownGoal ? "受益队" : column.title;
+        const width = column.key === "actions" && (ownGoal || !internal) ? 74 : column.width;
+        return { ...column, width, title };
+      });
+  }
 
   const awardColumns: ColumnsType<AwardRow> = [
     {
@@ -768,7 +785,7 @@ export default function ConfirmMatchDayPage() {
       title: "操作",
       width: 80,
       render: (_, row) => (
-        <Button danger icon={<Trash2 size={16} />} onClick={() => deleteAwardRow(row)} />
+        <Button aria-label="删除奖项" danger icon={<Trash2 size={16} />} onClick={() => deleteAwardRow(row)} />
       )
     }
   ];
@@ -809,26 +826,42 @@ export default function ConfirmMatchDayPage() {
     {
       title: "操作",
       width: 80,
-      render: (_, __, index) => <Button danger icon={<Trash2 size={16} />} onClick={() => deleteBonus(index)} />
+      render: (_, __, index) => <Button aria-label="删除加分" danger icon={<Trash2 size={16} />} onClick={() => deleteBonus(index)} />
     }
   ];
 
   const isEditingConfirmed = matchDay?.parseStatus === "CONFIRMED";
   return (
-    <>
-      <div className="page-title">
-        <div>
-          <h1>{isEditingConfirmed ? "修改已入库比赛" : "AI 解析确认"}</h1>
-          <p>{isEditingConfirmed ? "修改后重新入库会覆盖这场比赛原有数据，不会重复累计" : "解析结果已转换成表格，可直接修改比分、进球、助攻和球员匹配后确认入库"}</p>
+    <div className="confirmation">
+      <div className="confirm-dock">
+        <div className="page-title">
+          <div>
+            <h1>{isEditingConfirmed ? "修改已入库比赛" : "AI 解析确认"}</h1>
+            {matchDay && (
+              <div className="toolbar confirm-meta">
+                <time>{matchDay.date.slice(0, 10)}</time>
+                <span>{matchDay.type === "INTERNAL" ? internalFormat === "FOUR_TEAM" ? "队内赛（四队）" : "队内赛" : "队外赛"}</span>
+                <Tag color={isEditingConfirmed ? "green" : "gold"}>
+                  {({ CONFIRMED: "已入库", PARSED: "待确认", PENDING: "待解析", FAILED: "解析失败" })[matchDay.parseStatus]}
+                </Tag>
+              </div>
+            )}
+          </div>
+          <Space wrap>
+            <Button icon={<ArrowLeft size={16} />} onClick={returnToEdit} disabled={!matchDay}>
+              返回修改
+            </Button>
+            <Button type="primary" icon={<Save size={16} />} onClick={() => void confirm()} loading={saving} disabled={loading || !parsed}>
+              {isEditingConfirmed ? "保存修改并重新入库" : "确认入库"}
+            </Button>
+          </Space>
         </div>
-        <Space>
-          <Button icon={<ArrowLeft size={16} />} onClick={returnToEdit} disabled={!matchDay}>
-            返回修改
-          </Button>
-          <Button type="primary" icon={<Save size={16} />} onClick={() => void confirm()} loading={saving} disabled={loading || !parsed}>
-            {isEditingConfirmed ? "保存修改并重新入库" : "确认入库"}
-          </Button>
-        </Space>
+        {matchDay && (
+          <details className="match-source" open={sourceOpen} onToggle={(event) => setSourceOpen(event.currentTarget.open)}>
+            <summary>原始赛后文本</summary>
+            <div tabIndex={0}>{matchDay.rawText || "暂无原文"}</div>
+          </details>
+        )}
       </div>
 
       {loadError ? <Alert type="error" showIcon message="加载失败" description={loadError} style={{ marginBottom: 16 }} /> : null}
@@ -844,21 +877,6 @@ export default function ConfirmMatchDayPage() {
           style={{ marginBottom: 16 }}
         />
       ) : null}
-
-      {matchDay ? (
-        <div className="section-panel">
-          <Descriptions bordered size="small" column={{ xs: 1, md: 3 }}>
-            <Descriptions.Item label="日期">{matchDay.date.slice(0, 10)}</Descriptions.Item>
-            <Descriptions.Item label="类型">{matchDay.type === "INTERNAL" ? internalFormat === "FOUR_TEAM" ? "队内赛（四队）" : "队内赛" : "队外赛"}</Descriptions.Item>
-            <Descriptions.Item label="状态">{matchDay.parseStatus}</Descriptions.Item>
-          </Descriptions>
-        </div>
-      ) : null}
-
-      <div className="section-panel">
-        <Typography.Title level={4}>原始赛后文本</Typography.Title>
-        <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>{matchDay?.rawText}</Typography.Paragraph>
-      </div>
 
       {parsed?.uncertainItems?.length ? (
         <Alert
@@ -880,11 +898,11 @@ export default function ConfirmMatchDayPage() {
 
       <div className="section-panel">
         <Typography.Title level={4}>保存新别名</Typography.Title>
-        <Space.Compact style={{ width: "100%" }}>
+        <div className="alias-fields confirm-alias">
           <Select
             showSearch
             optionFilterProp="label"
-            style={{ width: 260 }}
+            aria-label="选择别名对应球员"
             placeholder="选择球员"
             value={aliasDraft.playerId || undefined}
             onChange={(playerId) => setAliasDraft((current) => ({ ...current, playerId }))}
@@ -896,7 +914,7 @@ export default function ConfirmMatchDayPage() {
             onChange={(event) => setAliasDraft((current) => ({ ...current, rawName: event.target.value }))}
           />
           <Select
-            style={{ width: 150 }}
+            aria-label="别名类型"
             value={aliasDraft.aliasType}
             onChange={(aliasType) => setAliasDraft((current) => ({ ...current, aliasType }))}
             options={[
@@ -909,8 +927,8 @@ export default function ConfirmMatchDayPage() {
           <Button icon={<Plus size={16} />} onClick={addAliasDraft}>
             添加
           </Button>
-        </Space.Compact>
-        <Space wrap style={{ marginTop: 12 }}>
+        </div>
+        <Space wrap className="alias-list">
           {aliasDrafts.map((draft, index) => (
             <Tag
               key={`${draft.playerId}-${draft.rawName}-${index}`}
@@ -939,7 +957,8 @@ export default function ConfirmMatchDayPage() {
 
         <div className="section-panel">
           <Typography.Title level={4}>小节比分</Typography.Title>
-          <Table
+          <RecordTable className="game-table"
+            size="middle"
             rowKey="sectionNo"
             loading={loading}
             columns={gameColumns}
@@ -952,7 +971,7 @@ export default function ConfirmMatchDayPage() {
       ) : null}
 
       <div className="section-panel">
-        <div className="toolbar">
+        <div className="panel-heading">
           <Typography.Title level={4} style={{ margin: 0 }}>
             普通进球
           </Typography.Title>
@@ -965,26 +984,29 @@ export default function ConfirmMatchDayPage() {
             type="info"
             showIcon
             message="临时代打与乌龙球将在入库前再次确认"
-            description="按实际情况选择得分队。正式球员与试训球员配合时，正式球员的数据正常统计；个人积分按当天原队排名计算。"
+            description="按实际情况选择得分队。正式球员与试训球员配合时，正式球员的数据正常统计。个人积分按当天原队排名计算。"
             style={{ marginBottom: 16 }}
           />
         ) : null}
-        <Table rowKey="key" loading={loading} columns={eventColumns.filter((column) => column.title !== "事件类型").map((column) => column.title === "进球／乌龙球员" ? { ...column, title: "进球球员" } : column)} dataSource={eventRows.filter((row) => row.type === "goal")} pagination={false} scroll={{ x: 1350 }} />
+        <RecordTable rowKey="key" className="event-table" size="middle" loading={loading} columns={columnsForEvents(false)}
+          dataSource={eventRows.filter((row) => row.type === "goal")} pagination={false}
+          rowClassName={(row) => row.needsReview ? "review-row" : ""}
+          scroll={{ x: parsed?.matchType === "internal" ? 1030 : 820 }} />
       </div>
 
       {parsed?.matchType === "internal" ? <section className="section-panel" aria-label="乌龙球">
-        <div className="toolbar">
+        <div className="panel-heading">
           <Typography.Title level={4} style={{ margin: 0 }}>乌龙球</Typography.Title>
           <Button icon={<Plus size={16} />} onClick={() => addEvent("own_goal")} disabled={loading || saving}>新增乌龙球</Button>
         </div>
-        <Typography.Paragraph type="secondary">仅计受益队比分；正式球员独立累计乌龙数，不计普通进球和助攻。</Typography.Paragraph>
-        <Table rowKey="key" columns={eventColumns.filter((column) => column.key !== "assist").map((column) =>
-          column.title === "进球／乌龙球员" ? { ...column, title: "乌龙球员" } : column.title === "得分队伍" ? { ...column, title: "受益队" } : column
-        )} dataSource={eventRows.filter((row) => row.type === "own_goal")} pagination={false} scroll={{ x: 1150 }} />
+        <Typography.Paragraph type="secondary">仅计受益队比分。正式球员独立累计乌龙数，不计普通进球和助攻。</Typography.Paragraph>
+        <RecordTable rowKey="key" className="event-table" size="middle" columns={columnsForEvents(true)}
+          dataSource={eventRows.filter((row) => row.type === "own_goal")} pagination={false}
+          rowClassName={(row) => row.needsReview ? "review-row" : ""} scroll={{ x: 990 }} />
       </section> : null}
 
       <div className="section-panel">
-        <div className="toolbar">
+        <div className="panel-heading">
           <Typography.Title level={4} style={{ margin: 0 }}>
             特殊积分与奖项
           </Typography.Title>
@@ -992,7 +1014,7 @@ export default function ConfirmMatchDayPage() {
             新增最佳后卫
           </Button>
         </div>
-        <Table
+        <RecordTable className="award-table"
           rowKey="key"
           columns={awardColumns}
           scroll={{ x: 700 }}
@@ -1000,7 +1022,7 @@ export default function ConfirmMatchDayPage() {
           pagination={false}
           locale={{ emptyText: "赛后文本中未解析到最佳后卫" }}
         />
-        <div className="toolbar" style={{ marginTop: 20 }}>
+        <div className="panel-heading" style={{ marginTop: 20 }}>
           <Typography.Title level={5} style={{ margin: 0 }}>
             额外加分
           </Typography.Title>
@@ -1008,7 +1030,7 @@ export default function ConfirmMatchDayPage() {
             新增加分
           </Button>
         </div>
-        <Table
+        <RecordTable className="award-table"
           rowKey={(_, index) => `bonus-${index}`}
           columns={bonusColumns}
           scroll={{ x: 800 }}
@@ -1058,14 +1080,9 @@ export default function ConfirmMatchDayPage() {
             .map((result) => (
               <div
                 key={result.teamColor}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "72px minmax(0, 1fr) 108px",
-                  alignItems: "center",
-                  gap: 12
-                }}
+                className="manual-rank"
               >
-                <Typography.Text strong>{internalTeamLabels[result.teamColor]}</Typography.Text>
+                <TeamKit team={result.teamColor} />
                 <Typography.Text type="secondary">
                   比赛积分 {result.matchPoints}，净胜球 {result.goalDifference > 0 ? "+" : ""}
                   {result.goalDifference}
@@ -1083,6 +1100,6 @@ export default function ConfirmMatchDayPage() {
         </Space>
       </Modal>
 
-    </>
+    </div>
   );
 }

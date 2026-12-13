@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  Alert,
   App,
   AutoComplete,
   Button,
@@ -17,8 +18,10 @@ import {
   Tag,
   Upload
 } from "antd";
+import { RecordTable } from "@/components/RecordTable";
 import type { ColumnsType } from "antd/es/table";
-import { Plus, Save, Search, SlidersHorizontal, Trash2, UserPlus, X } from "lucide-react";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { Users, Plus, Save, Search, SlidersHorizontal, Trash2, UserPlus, X } from "lucide-react";
 import { PlayerBulkImport } from "@/components/PlayerBulkImport";
 import type { Player, Season } from "@/lib/client-types";
 import { getRequestErrorMessage, requestJson } from "@/lib/client-types";
@@ -86,22 +89,8 @@ const metricOptions: { label: string; value: StatMetric }[] = [
 ];
 
 const metricLabels = statAdjustmentMetricLabels as Record<StatMetric, string>;
-
-function avatarLabel(player: Player) {
-  return Array.from(player.name.trim()).slice(0, 2).join("") || "球";
-}
-
-function PlayerAvatar({ player }: { player: Player }) {
-  const avatarSrc = getDisplayImageUrl(player.avatarUrl);
-
-  return (
-    <span className="admin-player-avatar">
-      {avatarSrc ? <img src={avatarSrc} alt={player.name} /> : avatarLabel(player)}
-    </span>
-  );
-}
-
 function AvatarUpload({ value, onChange }: { value?: string; onChange?: (value?: string) => void }) {
+  const { message } = App.useApp();
   const previewUrl = getDisplayImageUrl(value);
 
   return (
@@ -137,6 +126,9 @@ function AvatarUpload({ value, onChange }: { value?: string; onChange?: (value?:
               options.onError?.(error instanceof Error ? error : new Error("头像上传失败"));
             });
         }}
+        onChange={({ file }) => {
+          if (file.status === "error") message.error(file.error?.message ?? "上传头像失败");
+        }}
         maxCount={1}
         showUploadList={false}
       >
@@ -169,10 +161,14 @@ export default function PlayersPage() {
   const [editForm] = Form.useForm<PlayerFormValues>();
   const [adjustmentForm] = Form.useForm<AdjustmentFormValues>();
   const [players, setPlayers] = useState<Player[]>([]);
+  const [action, setAction] = useState<"create" | "import">();
+  const [loadError, setLoadError] = useState<string>();
   const [playerSearch, setPlayerSearch] = useState("");
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [adjustments, setAdjustments] = useState<StatAdjustment[]>([]);
   const [loading, setLoading] = useState(false);
+  const latestHistory = useRef(0);
+  const [adjustmentSaving, setAdjustmentSaving] = useState(false);
   const [adjustmentLoading, setAdjustmentLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string>();
   const [editing, setEditing] = useState<Player | null>(null);
@@ -190,20 +186,26 @@ export default function PlayersPage() {
       ]);
       setPlayers(playerRows);
       setSeasons(seasonRows);
+      setLoadError(undefined);
+    } catch (error) {
+      setLoadError(getRequestErrorMessage(error, "加载球员失败"));
     } finally {
       setLoading(false);
     }
   }
 
   async function loadAdjustments(playerId: string, seasonId?: string) {
+    const request = ++latestHistory.current;
+    setAdjustments([]);
     setAdjustmentLoading(true);
     try {
       const query = seasonId ? `?seasonId=${seasonId}` : "";
-      setAdjustments(
-        await requestJson<StatAdjustment[]>(`/api/players/${playerId}/stat-adjustments${query}`)
-      );
+      const rows = await requestJson<StatAdjustment[]>(`/api/players/${playerId}/stat-adjustments${query}`);
+      if (request === latestHistory.current) setAdjustments(rows);
+    } catch (error) {
+      if (request === latestHistory.current) message.error(getRequestErrorMessage(error, "调整历史加载失败"));
     } finally {
-      setAdjustmentLoading(false);
+      if (request === latestHistory.current) setAdjustmentLoading(false);
     }
   }
 
@@ -229,6 +231,7 @@ export default function PlayersPage() {
         })
       });
       form.resetFields();
+      setAction(undefined);
       message.success("已新增球员");
       await load();
     } catch (error) {
@@ -318,14 +321,21 @@ export default function PlayersPage() {
   }
 
   async function createAdjustment(values: AdjustmentFormValues) {
-    if (!adjusting) return;
-    await requestJson(`/api/players/${adjusting.id}/stat-adjustments`, {
-      method: "POST",
-      body: JSON.stringify(values)
-    });
-    message.success("手动数据变动已保存");
-    adjustmentForm.setFieldsValue({ value: 1, reason: "" });
-    await loadAdjustments(adjusting.id, values.seasonId);
+    if (!adjusting || adjustmentSaving) return;
+    setAdjustmentSaving(true);
+    try {
+      await requestJson(`/api/players/${adjusting.id}/stat-adjustments`, {
+        method: "POST",
+        body: JSON.stringify(values)
+      });
+      message.success("手动数据变动已保存");
+      adjustmentForm.setFieldsValue({ value: 1, reason: "" });
+      await loadAdjustments(adjusting.id, values.seasonId);
+    } catch (error) {
+      message.error(getRequestErrorMessage(error, "保存调整失败"));
+    } finally {
+      setAdjustmentSaving(false);
+    }
   }
   const filteredPlayers = useMemo(
     () => filterPlayersByName(players, playerSearch),
@@ -335,21 +345,20 @@ export default function PlayersPage() {
 
   const columns: ColumnsType<Player> = [
     {
-      title: "头像",
-      width: 72,
-      render: (_, player) => <PlayerAvatar player={player} />
+      title: "球员",
+      width: 154,
+      render: (_, player) => (
+        <Link href={`/players/${player.id}`} className="player-cell">
+          <PlayerAvatar player={player} /><span>{player.name}</span>
+        </Link>
+      )
     },
-    {
-      title: "姓名",
-      dataIndex: "name",
-      render: (_, player) => <Link href={`/players/${player.id}`}>{player.name}</Link>
-    },
-    { title: "号码", dataIndex: "jerseyNumber", width: 90 },
-    { title: "位置", dataIndex: "position", width: 120 },
+    { title: "号码", dataIndex: "jerseyNumber", width: 68, render: (value) => value ?? "—" },
+    { title: "位置", dataIndex: "position", width: 82, render: (value) => value || "—" },
     {
       title: "状态",
       dataIndex: "status",
-      width: 100,
+      width: 84,
       render: (status: Player["status"]) => (
         <Tag color={status === "ACTIVE" ? "green" : "default"}>
           {status === "ACTIVE" ? "活跃" : "停用"}
@@ -360,7 +369,8 @@ export default function PlayersPage() {
       title: "别名",
       dataIndex: "aliases",
       render: (aliases: Player["aliases"], player) => (
-        <Space wrap>
+        <Space wrap className="alias-list">
+          {!aliases?.length && <span className="muted">—</span>}
           {(aliases ?? []).map((alias) => {
             const isDeleting = deletingAliasId === alias.id;
 
@@ -392,7 +402,7 @@ export default function PlayersPage() {
     },
     {
       title: "维护别名",
-      width: 260,
+      width: 172,
       render: (_, player) => (
         <Space.Compact style={{ width: "100%" }}>
           <Input
@@ -402,16 +412,16 @@ export default function PlayersPage() {
             }
             placeholder="新增别名"
           />
-          <Button icon={<Plus size={16} />} onClick={() => addAlias(player.id)} />
+          <Button aria-label={`给${player.name}新增别名`} icon={<Plus size={16} />} onClick={() => addAlias(player.id)} />
         </Space.Compact>
       )
     },
     {
       title: "操作",
-      width: 280,
+      width: 262,
       render: (_, player) => (
-        <Space>
-          <Button
+        <Space size={4}>
+          <Button type="link" size="small"
             onClick={() => {
               setEditing(player);
               editForm.setFieldsValue({
@@ -425,7 +435,7 @@ export default function PlayersPage() {
           >
             编辑
           </Button>
-          <Button icon={<SlidersHorizontal size={16} />} onClick={() => openAdjustmentModal(player)}>
+          <Button size="small" type="link" icon={<SlidersHorizontal size={16} />} onClick={() => openAdjustmentModal(player)}>
             手动加减
           </Button>
           <Popconfirm
@@ -436,7 +446,7 @@ export default function PlayersPage() {
             okButtonProps={{ danger: true }}
             onConfirm={() => deletePlayer(player)}
           >
-            <Button danger icon={<Trash2 size={16} />} loading={deletingId === player.id}>
+            <Button danger type="text" size="small" icon={<Trash2 size={16} />} loading={deletingId === player.id}>
               删除
             </Button>
           </Popconfirm>
@@ -461,17 +471,47 @@ export default function PlayersPage() {
   return (
     <>
       <div className="page-title">
-        <div>
-          <h1>球员管理</h1>
-          <p>维护姓名、号码、位置、头像、别名，并可对球员赛季数据做有原因记录的人工调整。</p>
+        <h1>球员管理</h1>
+        <div className="toolbar">
+          <Button icon={<Users size={16} />} onClick={() => setAction("import")}>批量录入</Button>
+          <Button type="primary" icon={<UserPlus size={16} />} onClick={() => setAction("create")}>新增球员</Button>
         </div>
       </div>
-
+      {loadError && <Alert showIcon type="error" message={loadError} action={<Button onClick={load}>重试</Button>} />}
       <div className="section-panel">
-        <PlayerBulkImport onImported={load} />
+        <div className="panel-heading">
+          <Input
+            prefix={<Search size={16} />}
+            allowClear
+            value={playerSearch}
+            onChange={(event) => setPlayerSearch(event.target.value)}
+            placeholder="搜索球员姓名或别名"
+            aria-label="搜索球员姓名或别名"
+            style={{ width: "min(420px, 100%)" }}
+          />
+          <span className="muted">
+            {playerSearch.trim()
+              ? `找到 ${filteredPlayers.length} 名球员`
+              : `共 ${players.length} 名球员`}
+          </span>
+        </div>
+        <RecordTable
+          rowKey="id" className="players-list"
+          loading={loading}
+          columns={columns}
+          dataSource={filteredPlayers}
+          locale={{ emptyText: loadError ? '球员加载失败' : playerSearch.trim() ? "未找到匹配的球员" : "暂无球员" }}
+          scroll={{ x: 994 }}
+          pagination={{ hideOnSinglePage: true }}
+        />
       </div>
 
-      <div className="section-panel">
+      <Modal title="批量录入球员" open={action === "import"} onCancel={() => setAction(undefined)}
+        footer={null} width={680}>
+        <PlayerBulkImport onImported={async () => { setAction(undefined); await load(); }} />
+      </Modal>
+      <Modal title="新增球员" open={action === "create"} onCancel={() => setAction(undefined)}
+        footer={null} width={560}>
         <Form form={form} layout="vertical" onFinish={createPlayer}>
           <div className="form-grid">
             <Form.Item name="name" label="姓名" rules={[{ required: true }]}>
@@ -502,35 +542,7 @@ export default function PlayersPage() {
             新增球员
           </Button>
         </Form>
-      </div>
-
-      <div className="section-panel">
-        <div className="toolbar" style={{ marginBottom: 16 }}>
-          <Input
-            prefix={<Search size={16} />}
-            allowClear
-            value={playerSearch}
-            onChange={(event) => setPlayerSearch(event.target.value)}
-            placeholder="搜索球员姓名或别名"
-            aria-label="搜索球员姓名或别名"
-            style={{ width: "min(420px, 100%)" }}
-          />
-          <span className="muted">
-            {playerSearch.trim()
-              ? `找到 ${filteredPlayers.length} 名球员`
-              : `共 ${players.length} 名球员`}
-          </span>
-        </div>
-        <Table
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          dataSource={filteredPlayers}
-          locale={{ emptyText: playerSearch.trim() ? "未找到匹配的球员" : "暂无球员" }}
-          scroll={{ x: 1200 }}
-        />
-      </div>
-
+      </Modal>
       <Modal
         title="编辑球员"
         open={Boolean(editing)}
@@ -568,12 +580,13 @@ export default function PlayersPage() {
       <Modal
         title={adjusting ? `手动加减数据：${adjusting.name}` : "手动加减数据"}
         open={Boolean(adjusting)}
-        onCancel={() => setAdjusting(null)}
+        closable={!adjustmentSaving}
+        onCancel={() => { if (!adjustmentSaving) setAdjusting(null); }}
         footer={null}
         width={820}
         destroyOnClose
       >
-        <Form form={adjustmentForm} layout="vertical" onFinish={createAdjustment}>
+        <Form form={adjustmentForm} disabled={adjustmentSaving} layout="vertical" onFinish={createAdjustment}>
           <div className="form-grid">
             <Form.Item name="seasonId" label="赛季" rules={[{ required: true }]}>
               <Select
@@ -598,15 +611,17 @@ export default function PlayersPage() {
               <InputNumber style={{ width: "100%" }} />
             </Form.Item>
           </div>
-          <Form.Item name="reason" label="原因" rules={[{ required: true }]}>
+          <Form.Item name="reason" label="原因" rules={[{ required: true, whitespace: true, message: "请填写调整原因" }]}>
             <Input.TextArea rows={2} placeholder="例如：补录 7.5 队内赛第一节进球" />
           </Form.Item>
-          <Button type="primary" htmlType="submit" icon={<Save size={16} />}>
+          <Button type="primary" loading={adjustmentSaving} htmlType="submit" icon={<Save size={16} />}>
             保存变动记录
           </Button>
         </Form>
 
         <Table
+          title={() => <strong>调整历史</strong>}
+          scroll={{ x: 600 }}
           style={{ marginTop: 16 }}
           rowKey="id"
           size="small"
