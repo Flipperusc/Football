@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { apiErrorResponse } from "@/lib/server/api-error";
+import { buildMatchPosterSummary } from "@/lib/stats/match-poster";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
         internalFormat: true,
         parseStatus: true,
         season: { select: { name: true } },
+        awards: { select: { name: true, player: { select: { id: true, name: true } } } },
         internalGames: {
           select: {
             id: true,
@@ -52,7 +54,8 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
             goalsFor: true,
             goalsAgainst: true,
             goalDifference: true,
-            rank: true
+            rank: true,
+            needsManualReview: true
           }
         }
       }
@@ -61,7 +64,15 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
     if (!matchDay) {
       return NextResponse.json({ message: "比赛不存在或尚未确认" }, { status: 404 });
     }
-    return NextResponse.json(matchDay);
+    const { awards, ...report } = matchDay;
+    if (matchDay.type !== "INTERNAL" || !matchDay.internalGames.length) return NextResponse.json(report);
+    const settings = await prisma.teamSetting.findUnique({
+      where: { id: "default" }, select: { logoUrl: true }
+    }).catch(() => null);
+    return NextResponse.json({
+      ...report,
+      poster: { ...buildMatchPosterSummary({ ...report, awards }), logoUrl: settings?.logoUrl ?? null }
+    });
   } catch (error) {
     return apiErrorResponse(error, "获取公开赛后战报失败");
   }

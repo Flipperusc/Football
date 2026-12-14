@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { App, Alert, Button, Empty, Spin } from "antd";
 import { Download, RefreshCw, Share2 } from "lucide-react";
 import { TeamKit } from "@/components/ClubIdentity";
+import { MatchPoster } from "@/components/MatchPoster";
+import type { MatchPosterSummary } from "@/lib/stats/match-poster";
 import { toPng } from "html-to-image";
 import { requestJson } from "@/lib/client-types";
 import type { StoredGoalAttribution } from "@/lib/match-events";
@@ -26,6 +28,7 @@ type ShareMatchDay = {
   internalFormat?: InternalFormat;
   parseStatus: "CONFIRMED";
   season?: { name: string };
+  poster?: MatchPosterSummary & { logoUrl: string | null };
   internalGames: {
     id: string;
     sectionNo: number;
@@ -204,9 +207,10 @@ export default function MatchDaySharePage() {
         <div className="report-actions">
           <Button icon={<RefreshCw size={16} />} onClick={load} loading={loading} disabled={exporting}>刷新</Button>
           <Button icon={<Share2 size={16} />} onClick={shareLink} disabled={!reportReady || loading}>分享链接</Button>
-          <Button type="primary" icon={<Download size={16} />} onClick={downloadImage} loading={exporting} disabled={!reportReady || loading}>
+          <Button icon={<Download size={16} />} onClick={downloadImage} loading={exporting} disabled={!reportReady || loading}>
             下载高清图片
           </Button>
+          <MatchPoster report={matchDay} disabled={!reportReady || loading || exporting} />
         </div>
       </div>
 
