@@ -8,7 +8,8 @@ import {
 } from "@/lib/server/player-identities";
 import { playerUpdateSchema } from "@/lib/validations";
 
-export async function GET(_: Request, { params }: { params: { id: string } }) {
+export async function GET(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   const player = await prisma.player.findUnique({
     where: { id: params.id },
     include: { aliases: true }
@@ -17,7 +18,8 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
   return NextResponse.json(player);
 }
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     const body = playerUpdateSchema.parse(await request.json());
     const { aliases: _aliases, ...data } = body;
@@ -49,7 +51,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   }
 }
 
-export async function DELETE(_: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     const player = await prisma.player.findUnique({
       where: { id: params.id },

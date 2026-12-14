@@ -17,7 +17,7 @@
 
 ## 本地启动
 
-1. 安装依赖
+1. 安装依赖（需要 Node.js 20.9 或更新版本）
 
 ```bash
 corepack prepare pnpm@9.12.3 --activate

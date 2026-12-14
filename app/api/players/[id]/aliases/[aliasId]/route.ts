@@ -5,8 +5,9 @@ import { deletePlayerAlias } from "@/lib/server/player-identities";
 
 export async function DELETE(
   _request: Request,
-  { params }: { params: { id: string; aliasId: string } }
+  { params: routeParams }: { params: Promise<{ id: string; aliasId: string }> }
 ) {
+  const params = await routeParams;
   try {
     const deleted = await deletePlayerAlias(prisma, params.id, params.aliasId);
     if (!deleted) {

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { playerStatAdjustmentCreateSchema } from "@/lib/validations";
 
-export async function GET(request: Request, { params }: { params: { id: string } }) {
+export async function GET(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   const { searchParams } = new URL(request.url);
   const seasonId = searchParams.get("seasonId") ?? undefined;
 
@@ -21,7 +22,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
   return NextResponse.json(adjustments);
 }
 
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   const body = playerStatAdjustmentCreateSchema.parse(await request.json());
   const player = await prisma.player.findUnique({ where: { id: params.id } });
   if (!player) return NextResponse.json({ message: "Player not found" }, { status: 404 });

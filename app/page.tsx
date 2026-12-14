@@ -145,7 +145,7 @@ function PlayerAvatar({ player, className, showJersey, priority }: {
   return (
     <span ref={ref} className={className} style={avatarStyle(player.name)}>
       {ready && src && src !== failedSrc
-        ? <img src={src} alt="" {...{ fetchpriority: priority ? "high" : "auto" }} onError={() => setFailedSrc(src)} />
+        ? <img src={src} alt="" fetchPriority={priority ? "high" : "auto"} onError={() => setFailedSrc(src)} />
         : <span aria-hidden="true">{avatarLabel(player.name)}</span>}
       {showJersey && player.jerseyNumber ? <small className="public-jersey">#{player.jerseyNumber}</small> : null}
     </span>
@@ -645,7 +645,7 @@ export default function PublicTeamPage() {
           {teamPhotos[0] ? (
             <picture style={{ display: "contents" }}>
               <source media="(max-width: 640px)" srcSet={getDisplayImageUrl(teamPhotos[0].imageUrl, "gallery")} />
-              <img className="club-cover" {...{ fetchpriority: "high" }} src={getDisplayImageUrl(teamPhotos[0].imageUrl, "cover")}
+              <img className="club-cover" fetchPriority="high" src={getDisplayImageUrl(teamPhotos[0].imageUrl, "cover")}
                 alt="" onError={() => hideBrokenPhoto(teamPhotos[0].imageUrl)} />
             </picture>
           ) : null}

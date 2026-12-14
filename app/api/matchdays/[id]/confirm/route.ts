@@ -9,7 +9,8 @@ import { PlayerIdentityConflictError } from "@/lib/server/player-identities";
 import { confirmRequestSchema } from "@/lib/validations";
 import { EventConfirmationRequired, MatchDayChanged } from "@/lib/server/event-confirmation";
 
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     const body = confirmRequestSchema.parse(await request.json());
     const confirmed = await confirmMatchDay(prisma, {

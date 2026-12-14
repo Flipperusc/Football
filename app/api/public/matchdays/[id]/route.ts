@@ -4,7 +4,8 @@ import { apiErrorResponse } from "@/lib/server/api-error";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_: Request, { params }: { params: { id: string } }) {
+export async function GET(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     const matchDay = await prisma.matchDay.findFirst({
       where: { id: params.id, parseStatus: "CONFIRMED" },

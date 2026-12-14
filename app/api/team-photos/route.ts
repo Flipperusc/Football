@@ -9,7 +9,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const includeInactive = searchParams.get("all") === "1";
 
-    if (includeInactive && !hasAdminSession()) return adminRequiredResponse();
+    if (includeInactive && !(await hasAdminSession())) return adminRequiredResponse();
 
     const photos = await prisma.teamPhoto.findMany({
       where: includeInactive ? undefined : { isActive: true },
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!hasAdminSession()) return adminRequiredResponse();
+  if (!(await hasAdminSession())) return adminRequiredResponse();
 
   try {
     const body = teamPhotoCreateSchema.parse(await request.json());

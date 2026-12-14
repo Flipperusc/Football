@@ -78,7 +78,7 @@ describe("match parse route consistency", () => {
   it("returns 404 before calling AI when the match does not exist", async () => {
     mocks.db.matchDay.findUnique.mockResolvedValue(null);
 
-    const response = await POST(parseRequest(), { params: { id: "missing" } });
+    const response = await POST(parseRequest(), { params: Promise.resolve({ id: "missing" }) });
 
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toEqual({
@@ -92,7 +92,7 @@ describe("match parse route consistency", () => {
   it("returns 409 before calling AI when the match type differs", async () => {
     mocks.db.matchDay.findUnique.mockResolvedValue({ id: "m1", type: "EXTERNAL" });
 
-    const response = await POST(parseRequest("INTERNAL"), { params: { id: "m1" } });
+    const response = await POST(parseRequest("INTERNAL"), { params: Promise.resolve({ id: "m1" }) });
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({ code: "MATCH_TYPE_MISMATCH" });
@@ -100,7 +100,7 @@ describe("match parse route consistency", () => {
   });
 
   it("rejects a four-team parse request for a three-team match before calling AI", async () => {
-    const response = await POST(parseRequest("INTERNAL", [], "FOUR_TEAM"), { params: { id: "m1" } });
+    const response = await POST(parseRequest("INTERNAL", [], "FOUR_TEAM"), { params: Promise.resolve({ id: "m1" }) });
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({ code: "INTERNAL_FORMAT_MISMATCH" });
@@ -115,7 +115,7 @@ describe("match parse route consistency", () => {
       assignments: [{ playerId: "p1", teamColor: "GREEN", role: "PLAYER", isCaptain: false }]
     });
 
-    const response = await POST(parseRequest("INTERNAL", [], "FOUR_TEAM"), { params: { id: "m1" } });
+    const response = await POST(parseRequest("INTERNAL", [], "FOUR_TEAM"), { params: Promise.resolve({ id: "m1" }) });
 
     expect(response.status).toBe(200);
     expect(mocks.parseMatchWithAi).toHaveBeenCalledWith(expect.objectContaining({ internalFormat: "FOUR_TEAM" }));
@@ -124,7 +124,7 @@ describe("match parse route consistency", () => {
   it("uses persisted roster assignments instead of request-provided teams", async () => {
     const response = await POST(
       parseRequest("INTERNAL", [{ playerId: "p1", teamColor: "RED" }]),
-      { params: { id: "m1" } }
+      { params: Promise.resolve({ id: "m1" }) }
     );
 
     expect(response.status).toBe(200);
@@ -140,7 +140,7 @@ describe("match parse route consistency", () => {
   it("does not create an orphan result when the match is deleted during a successful parse", async () => {
     mocks.db.matchDay.updateMany.mockResolvedValue({ count: 0 });
 
-    const response = await POST(parseRequest(), { params: { id: "m1" } });
+    const response = await POST(parseRequest(), { params: Promise.resolve({ id: "m1" }) });
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
@@ -160,7 +160,7 @@ describe("match parse route consistency", () => {
       })
     );
 
-    const response = await POST(parseRequest(), { params: { id: "m1" } });
+    const response = await POST(parseRequest(), { params: Promise.resolve({ id: "m1" }) });
 
     expect(response.status).toBe(504);
     await expect(response.json()).resolves.toEqual({
@@ -191,7 +191,7 @@ describe("match parse route consistency", () => {
     );
     mocks.db.matchDay.updateMany.mockResolvedValue({ count: 0 });
 
-    const response = await POST(parseRequest(), { params: { id: "m1" } });
+    const response = await POST(parseRequest(), { params: Promise.resolve({ id: "m1" }) });
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
@@ -211,7 +211,7 @@ describe("match parse route consistency", () => {
       return { id: "parse-1" };
     });
 
-    const response = await POST(parseRequest(), { params: { id: "m1" } });
+    const response = await POST(parseRequest(), { params: Promise.resolve({ id: "m1" }) });
 
     expect(response.status).toBe(200);
     expect(operations).toEqual(["update-parent", "create-child"]);
@@ -229,7 +229,7 @@ describe("confirmed parse status preservation", () => {
     mocks.db.matchDay.updateMany.mockResolvedValue({ count: 1 });
     mocks.db.$transaction.mockImplementation(async (fn) => fn(mocks.db));
     mocks.parseMatchWithAi.mockResolvedValue(successfulParse());
-    const response = await POST(parseRequest(), { params: { id: "m1" } });
+    const response = await POST(parseRequest(), { params: Promise.resolve({ id: "m1" }) });
     expect(response.status).toBe(200);
     expect(mocks.db.matchDay.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ updatedAt: new Date("2026-10-21T00:00:00Z") }), data: expect.objectContaining({ parseStatus: "CONFIRMED" }) }));
   });

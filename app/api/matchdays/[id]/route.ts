@@ -7,7 +7,8 @@ import { assertTrialPlayerScope, replaceTrialPlayers } from "@/lib/server/trial-
 import { apiErrorResponse } from "@/lib/server/api-error";
 import { getInternalTeams, normalizeInternalFormat } from "@/lib/internal-match";
 
-export async function GET(_: Request, { params }: { params: { id: string } }) {
+export async function GET(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   const matchDay = await prisma.matchDay.findUnique({
     where: { id: params.id },
     include: {
@@ -32,7 +33,8 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
   });
 }
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
   const body = matchDayUpdateSchema.parse(await request.json());
   const { assignments, trialPlayers, ...data } = body;
@@ -72,7 +74,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   } catch (error) { return apiErrorResponse(error, "保存比赛日失败"); }
 }
 
-export async function DELETE(_: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     const matchDay = await prisma.matchDay.findUnique({
       where: { id: params.id },

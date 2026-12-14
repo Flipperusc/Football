@@ -4,8 +4,9 @@ import { adminRequiredResponse, hasAdminSession } from "@/lib/server/admin-sessi
 import { apiErrorResponse } from "@/lib/server/api-error";
 import { teamPhotoUpdateSchema } from "@/lib/validations";
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
-  if (!hasAdminSession()) return adminRequiredResponse();
+export async function PATCH(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
+  if (!(await hasAdminSession())) return adminRequiredResponse();
 
   try {
     const body = teamPhotoUpdateSchema.parse(await request.json());
@@ -19,8 +20,9 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   }
 }
 
-export async function DELETE(_: Request, { params }: { params: { id: string } }) {
-  if (!hasAdminSession()) return adminRequiredResponse();
+export async function DELETE(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
+  if (!(await hasAdminSession())) return adminRequiredResponse();
 
   try {
     await prisma.teamPhoto.delete({ where: { id: params.id } });

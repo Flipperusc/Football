@@ -4,8 +4,9 @@ import { loadSeasonStats } from "@/lib/server/stats";
 
 export async function GET(
   _: Request,
-  { params }: { params: { seasonId: string; playerId: string } }
+  { params: routeParams }: { params: Promise<{ seasonId: string; playerId: string }> }
 ) {
+  const params = await routeParams;
   const stats = await loadSeasonStats(params.seasonId);
   if (!stats) return NextResponse.json({ message: "Season not found" }, { status: 404 });
 

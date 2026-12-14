@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { seasonUpdateSchema } from "@/lib/validations";
 import { apiErrorResponse } from "@/lib/server/api-error";
 
-export async function GET(_: Request, { params }: { params: { id: string } }) {
+export async function GET(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     const season = await prisma.season.findUnique({
       where: { id: params.id },
@@ -16,7 +17,8 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
   }
 }
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     const body = seasonUpdateSchema.parse(await request.json());
     const season = await prisma.season.update({
@@ -29,7 +31,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   }
 }
 
-export async function DELETE(_: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     await prisma.season.delete({ where: { id: params.id } });
     return NextResponse.json({ ok: true });

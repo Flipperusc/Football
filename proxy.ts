@@ -13,7 +13,7 @@ function isPublicRequest(request: NextRequest) {
   return false;
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   if (isPublicRequest(request)) return NextResponse.next();
 
   const token = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;

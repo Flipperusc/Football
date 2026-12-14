@@ -81,7 +81,8 @@ async function recordFailedParse({
   });
 }
 
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   let body;
   try {
     body = parseRequestSchema.parse(await request.json());
