@@ -104,11 +104,20 @@
 .poster-highlight svg, .poster-highlight b { color: #124abb; }
 .poster-highlight strong, .poster-highlight b { font-size: 19px; font-weight: 750; }
 .poster-dialog .ant-modal-content { padding: 18px 20px 14px; }
+.poster-dialog .poster-version { margin-bottom: 12px; padding: 3px; background: #edf3fc; }
+.poster-version .ant-segmented-item-label { padding-inline: 4px; line-height: 44px; font-weight: 600; }
+.poster-dialog .poster-version .ant-segmented-item-selected { color: #124abb; }
 .poster-loading, .poster-buttons { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .poster-loading { min-height: 220px; }
-.poster-preview { overflow: auto; max-height: 68vh; max-height: 68dvh; background: #f2f6fc; overscroll-behavior: contain; }
-.poster-preview img { display: block; width: 100%; height: auto; }
-.poster-preview.is-zoomed img { width: 1080px; max-width: none; }
+.poster-preview {
+  overflow: auto;
+  max-height: max(160px, 100vh - 248px);
+  max-height: max(160px, 100dvh - 248px);
+  background: #f2f6fc;
+  overscroll-behavior: contain;
+}
+.poster-preview img { display: block; margin-inline: auto; max-width: 100%; max-height: inherit; height: auto; }
+.poster-preview.is-zoomed img { max-width: none; max-height: none; }
 .poster-buttons { padding-top: 14px; }
 .poster-buttons .ant-btn { min-height: 44px; }
 .poster-tip { text-align: center; font-size: 13px; color: #516484; margin: 10px 0 0; }

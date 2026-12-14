@@ -15,6 +15,7 @@ async function saveImage(page: Page, label: string, info: TestInfo, name: string
   const file = await download;
   expect(file.suggestedFilename()).toContain("灵眸GPU");
   if (label === "保存海报") expect(file.suggestedFilename()).toMatch(/2026-12-13-(三|四)队队内赛-海报\.png$/);
+  else expect(file.suggestedFilename()).toBe("灵眸GPU-赛后战报-2026-12-13.png");
   await file.saveAs(info.outputPath(name + ".png"));
   const bytes = await readFile(await file.path());
   const metadata = await sharp(bytes).metadata();
@@ -91,9 +92,23 @@ test("three- and four-team reports download the previewed portrait and the full 
         expect([saved.width, saved.height]).toEqual([1080, 1440]);
         await dialog.getByRole("button", { name: "放大" }).click();
         await expect(image).toHaveCSS("width", "1080px");
+        await dialog.getByText("经典战报 · 横版").click();
+        const classic = dialog.getByRole("img", { name: /队内赛经典战报/ });
+        await expect(classic).toBeVisible();
+        await expect(dialog.locator(".poster-preview")).not.toHaveClass(/is-zoomed/);
+        await page.screenshot({ path: info.outputPath(name + "-classic-preview.png"), animations: "disabled" });
+        const classicPreview = await classic.getAttribute("src");
+        const classicFile = await saveImage(page, "保存战报", info, name + "-classic");
+        expect(classicFile.bytes.equals(Buffer.from(classicPreview!.split(",")[1], "base64"))).toBe(true);
+        await dialog.getByRole("button", { name: "放大" }).click();
+        await expect(classic).toHaveCSS("width", classicFile.width + "px");
+        await dialog.getByText("新版海报 · 竖版").click();
+        await expect(image).toBeVisible();
+        expect((await image.getAttribute("src")) === preview).toBe(true);
         await page.keyboard.press("Escape");
         await expect(dialog).toBeHidden();
         const table = await saveImage(page, "下载高清图片", info, name + "-table");
+        expect(table.bytes.equals(classicFile.bytes)).toBe(true);
         expect(table.width).toBeGreaterThanOrEqual(format === "THREE_TEAM" ? 1920 : 2400);
         expect(table.height).toBeGreaterThan(800);
       }

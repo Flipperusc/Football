@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Modal, Spin } from "antd";
+import { Alert, Button, Modal, Segmented, Spin } from "antd";
 import { Download, Handshake, ImageDown, Shield, Shirt, Target, ZoomIn, ZoomOut } from "lucide-react";
 import { toPng } from "html-to-image";
 import { getDisplayImageUrl } from "@/lib/image-url";
@@ -93,18 +93,28 @@ function PosterArt({ report, poster, format }: { report: Report; poster: PosterD
   );
 }
 
-function PosterPreview({ report, poster }: { report: Report; poster: PosterData }) {
+type ClassicReport = { render: () => Promise<string>; filename: string };
+type ImageVersion = "poster" | "classic";
+
+function PosterPreview({ report, poster, classic }: { report: Report; poster: PosterData; classic: ClassicReport }) {
   const art = useRef<HTMLDivElement>(null);
-  const [url, setUrl] = useState("");
+  const [version, setVersion] = useState<ImageVersion>("poster");
+  const [images, setImages] = useState<Partial<Record<ImageVersion, string>>>({});
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [zoomed, setZoomed] = useState(false);
   const format = poster.standings.length === 4 ? "四队队内赛" : "三队队内赛";
-  const filename = ["灵眸GPU", report.date.slice(0, 10), format, "海报.png"].join("-");
+  const isClassic = version === "classic";
+  const label = isClassic ? "战报" : "海报";
+  const url = images[version];
+  const filename = isClassic ? classic.filename : ["灵眸GPU", report.date.slice(0, 10), format, "海报.png"].join("-");
+  const renderClassic = classic.render;
 
   useEffect(() => {
+    if (url) return;
     let cancelled = false;
     async function render() {
+      if (version === "classic") return renderClassic();
       await document.fonts.ready;
       const card = art.current;
       if (!card || cancelled) return;
@@ -122,32 +132,43 @@ function PosterPreview({ report, poster }: { report: Report; poster: PosterData 
         backgroundColor: "#ffffff", filter: (node) => !node.hidden
       });
       if (!image.startsWith("data:image/png")) throw new Error("海报生成失败");
-      if (!cancelled) setUrl(image);
+      return image;
     }
-    render().catch(() => { if (!cancelled) setFailed(true); });
+    render().then((image) => {
+      if (image && !cancelled) setImages((previous) => ({ ...previous, [version]: image }));
+    }).catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
-  }, [attempt, report]);
+  }, [attempt, renderClassic, report, url, version]);
 
   return (
     <>
-      <div className="report-offscreen" aria-hidden="true">
-        <div ref={art} className="match-poster">
-          <PosterArt report={report} poster={poster} format={format} />
+      <Segmented<ImageVersion> block className="poster-version" value={version}
+        options={[
+          { label: "新版海报 · 竖版", value: "poster" },
+          { label: "经典战报 · 横版", value: "classic" }
+        ]}
+        onChange={(next) => { setVersion(next); setZoomed(false); setFailed(false); }}
+      />
+      {!isClassic && (
+        <div className="report-offscreen" aria-hidden="true">
+          <div ref={art} className="match-poster">
+            <PosterArt report={report} poster={poster} format={format} />
+          </div>
         </div>
-      </div>
+      )}
       {failed ? (
-        <Alert type="error" message="海报生成失败，请重试" action={
+        <Alert type="error" message={label + "生成失败，请重试"} action={
           <Button onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>重新生成</Button>
         } />
-      ) : !url ? <div className="poster-loading" role="status"><Spin />正在生成海报…</div> : (
+      ) : !url ? <div className="poster-loading" role="status"><Spin />正在生成{label}…</div> : (
         <>
           <div className={"poster-preview" + (zoomed ? " is-zoomed" : "")}>
-            <img src={url} alt={format + "赛后海报"} />
+            <img src={url} alt={format + (isClassic ? "经典战报" : "赛后海报")} />
           </div>
           <div className="poster-buttons">
             <Button icon={zoomed ? <ZoomOut size={17} /> : <ZoomIn size={17} />}
               onClick={() => setZoomed(!zoomed)}>{zoomed ? "还原" : "放大"}</Button>
-            <Button type="primary" href={url} download={filename} icon={<Download size={17} />}>保存海报</Button>
+            <Button type="primary" href={url} download={filename} icon={<Download size={17} />}>保存{label}</Button>
           </div>
           <p className="poster-tip">如无法下载，可长按上方图片保存。</p>
         </>
@@ -156,7 +177,7 @@ function PosterPreview({ report, poster }: { report: Report; poster: PosterData 
   );
 }
 
-export function MatchPoster({ report, disabled }: { report?: Report; disabled: boolean }) {
+export function MatchPoster({ report, disabled, classic }: { report?: Report; disabled: boolean; classic: ClassicReport }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -164,7 +185,7 @@ export function MatchPoster({ report, disabled }: { report?: Report; disabled: b
         onClick={() => setOpen(true)}>生成海报</Button>
       <Modal title="赛后海报" className="poster-dialog" width={580} footer={null} centered
         open={open} onCancel={() => setOpen(false)} destroyOnClose>
-        {report?.poster && <PosterPreview report={report} poster={report.poster} />}
+        {report?.poster && <PosterPreview report={report} poster={report.poster} classic={classic} />}
       </Modal>
     </>
   );
