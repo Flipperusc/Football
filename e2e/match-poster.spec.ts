@@ -14,10 +14,12 @@ async function saveImage(page: Page, label: string, info: TestInfo, name: string
   await page.getByText(label, { exact: true }).click();
   const file = await download;
   expect(file.suggestedFilename()).toContain("灵眸GPU");
+  if (label === "保存海报") expect(file.suggestedFilename()).toMatch(/2026-12-13-(三|四)队队内赛-海报\.png$/);
   await file.saveAs(info.outputPath(name + ".png"));
   const bytes = await readFile(await file.path());
   const metadata = await sharp(bytes).metadata();
   expect(metadata.format).toBe("png");
+  await sharp(bytes).raw().toBuffer();
   return { bytes, ...metadata };
 }
 
@@ -93,6 +95,7 @@ test("three- and four-team reports download the previewed portrait and the full 
         await expect(dialog).toBeHidden();
         const table = await saveImage(page, "下载高清图片", info, name + "-table");
         expect(table.width).toBeGreaterThanOrEqual(format === "THREE_TEAM" ? 1920 : 2400);
+        expect(table.height).toBeGreaterThan(800);
       }
     }
   } finally {

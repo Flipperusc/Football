@@ -2,6 +2,7 @@ import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { signInAdmin, toggleSeason } from "./support/admin";
 
 const prisma = new PrismaClient({ datasources: { db: { url: process.env.E2E_DATABASE_URL } } });
 
@@ -18,9 +19,10 @@ async function choose(page: Page, label: string | RegExp, value: string) {
   await expect(popup).toBeHidden();
 }
 
-async function verifyReportImage(page: Page, minimumWidth: number) {
+async function verifyReportImage(page: Page, minimumWidth: number, portrait = false) {
   const pending = page.waitForEvent("download");
-  await page.getByRole("button", { name: "下载高清图片" }).click();
+  if (portrait) await page.getByRole("link", { name: "保存海报" }).click();
+  else await page.getByRole("button", { name: "下载高清图片" }).click();
   const file = await pending;
   const png = await readFile(await file.path());
   expect(png.subarray(1, 4).toString()).toBe("PNG");
@@ -31,7 +33,44 @@ async function verifyReportImage(page: Page, minimumWidth: number) {
     return { width: image.width, height: image.height };
   }, png.toString("base64"));
   expect(size.width).toBeGreaterThanOrEqual(minimumWidth);
-  expect(size.height).toBeGreaterThan(800);
+  expect(size.height).toBeGreaterThanOrEqual(portrait ? 1440 : 801);
+}
+
+async function checkKeeperRanking(mobile: Page, keeper: string) {
+  await mobile.locator(".club-ranking-controls").getByText("队内赛", { exact: true }).tap();
+  const more = mobile.getByRole("button", { name: /更多榜单/ });
+  await more.tap();
+  await mobile.getByRole("dialog", { name: "更多队内榜单" }).getByRole("button", { name: "门将榜" }).tap();
+  await expect(more).toHaveText("门将榜");
+  await expect(mobile.locator(".public-rank-name")).toHaveText([keeper]);
+  await mobile.getByRole("button", { name: "规则", exact: true }).tap();
+  const rules = mobile.getByRole("dialog", { name: "榜单规则" });
+  await expect(rules.getByRole("heading", { name: "门将榜" })).toBeVisible();
+  await rules.locator(".ant-modal-close").tap();
+  await expect(rules).toBeHidden();
+  await mobile.locator(".public-ranking-row").tap();
+  const drawer = mobile.locator(".ant-drawer-content");
+  await expect(drawer).toContainText(keeper);
+  await drawer.locator(".ant-drawer-close").tap();
+  await expect(drawer).toBeHidden();
+  await expect(more).toHaveText("门将榜");
+  await expect(mobile.locator(".public-rank-value")).toHaveText(["3分"]);
+}
+
+async function checkPoster(mobile: Page, leader: string, goals: number, firstScore: number) {
+  await mobile.getByRole("button", { name: "生成海报" }).tap();
+  const dialog = mobile.getByRole("dialog", { name: "赛后海报" });
+  await expect(dialog.getByRole("img", { name: "四队队内赛赛后海报" })).toBeVisible();
+  await expect(dialog.locator(".poster-winner")).toHaveText("红队夺冠");
+  await expect(dialog.locator(".poster-standings strong")).toHaveText(["9分", "6分", "3分", "0分"]);
+  await expect(dialog.locator(".poster-score-grid strong")).toHaveText([
+    firstScore + " ∶ 0", "1 ∶ 0", "1 ∶ 0", "1 ∶ 0", "1 ∶ 0", "1 ∶ 0"
+  ]);
+  await expect(dialog.locator(".poster-highlight strong")).toHaveText([leader]);
+  await expect(dialog.locator(".poster-highlight b")).toHaveText([goals + " 球"]);
+  await verifyReportImage(mobile, 1080, true);
+  await dialog.locator(".ant-modal-close").tap();
+  await expect(dialog).toBeHidden();
 }
 
 async function expectTopThree(page: Page, names: string[]) {
@@ -75,8 +114,8 @@ async function verifyLayouts(page: Page, info: TestInfo, seasonId: string, playe
   expect(errors).toEqual([]);
 }
 
-test("enter a four-team match, check the public standings and report, then cancel a guest edit", async ({ page, browser }, info) => {
-  test.setTimeout(210_000);
+test("confirm and correct a four-team match, then verify the visitor rankings, report, poster and honors", async ({ page, browser }, info) => {
+  test.setTimeout(270_000);
   const tag = randomUUID().slice(0, 6);
   const suffix = [...tag].map((hex) => "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳"[parseInt(hex, 16)]).join("");
   const names = ["林峰", "陈凯", "王海", "夏明"].map((name) => name + suffix);
@@ -84,17 +123,14 @@ test("enter a four-team match, check the public standings and report, then cance
   const season = await prisma.season.create({
     data: { name: "冬季联赛 " + tag, startDate: new Date("2026-12-01"), endDate: new Date("2026-12-31") }
   });
-  const players = await Promise.all(names.map((name) => prisma.player.create({ data: { name } })));
+  const players = await Promise.all(names.map((name, i) => prisma.player.create({
+    data: { name, position: i === 1 ? "门将" : "前锋" }
+  })));
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const home = "/?season=" + season.id;
   try {
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.goto(home);
-    await page.getByRole("button", { name: "后台", exact: true }).click();
-    await page.getByLabel("管理员账号").fill(process.env.ADMIN_USERNAME!);
-    await page.getByLabel("管理员密码").fill(process.env.ADMIN_PASSWORD!);
-    await page.getByRole("button", { name: "进入后台", exact: true }).click();
-    await page.waitForURL("**/admin");
+    await signInAdmin(page, home);
     await page.getByRole("link", { name: "录入四队赛" }).click();
     await expect(page.locator(".squad")).toHaveCount(4);
     await choose(page, /赛季/, season.name);
@@ -138,9 +174,16 @@ test("enter a four-team match, check the public standings and report, then cance
       await expect(drawer.getByText(label, { exact: true }).locator("..").locator("strong")).toHaveText(value);
     }
     await drawer.locator(".ant-drawer-close").click();
+    await expect(drawer).toBeHidden();
+    await checkKeeperRanking(mobile, names[1]);
     await mobile.locator(".club-match-link").click();
     await expect(mobile.locator(".section-report")).toHaveCount(6);
     await expect(mobile.locator(".report-standings strong")).toHaveText(["9", "6", "3", "0"]);
+    const report = await (await mobile.request.get("/api/public" + matchPath)).json();
+    expect(report.poster.standings).toEqual(results.map(({ teamColor, rank, matchPoints }) => ({ teamColor, rank, matchPoints })));
+    expect(report.internalGames).toHaveLength(6);
+    expect(report.rawText).toBeUndefined();
+    await checkPoster(mobile, names[0], 3, 1);
     await verifyReportImage(mobile, 2400);
 
     const events = () => prisma.goalEvent.findMany({ where: { matchDayId }, orderBy: { id: "asc" } });
@@ -154,9 +197,30 @@ test("enter a four-team match, check the public standings and report, then cance
     await mobile.reload();
     await expect(mobile.locator(".section-report").first()).toContainText(names[0]);
     await expect(mobile.locator(".section-report").first()).not.toContainText(names[3]);
+    await checkPoster(mobile, names[0], 3, 1);
     await mobile.goto(home);
     await expectTopThree(mobile, names);
     await verifyLayouts(page, info, season.id, players[0].id, matchPath);
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto("/seasons");
+    await toggleSeason(page, season.id, "已结束");
+    const goldenBoot = async () => {
+      const response = await mobile.request.get("/api/public/honors?seasonId=" + season.id);
+      expect(response.ok()).toBeTruthy();
+      return (await response.json()).honors[0];
+    };
+    expect(await goldenBoot()).toMatchObject({ value: 3, winners: [{ playerId: players[0].id }] });
+    await page.goto(matchPath + "/confirm");
+    await choose(page, "第1节事件1球员", names[3]);
+    await page.getByLabel("第1节事件1数量").fill("4");
+    await page.getByLabel("第1节A得分").fill("4");
+    await page.getByRole("button", { name: "保存修改并重新入库" }).click();
+    await page.getByRole("dialog", { name: "特殊比赛事件确认" }).getByRole("button", { name: "确认特殊事件并继续" }).click();
+    await page.waitForURL("**" + matchPath + "/share");
+    await mobile.goto(matchPath + "/share");
+    await checkPoster(mobile, names[3], 4, 4);
+    expect(await goldenBoot()).toMatchObject({ value: 4, winners: [{ playerId: players[3].id }] });
   } finally {
     await mobile.close();
     await prisma.matchDay.deleteMany({ where: { seasonId: season.id } });

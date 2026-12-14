@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient, type Player } from "@prisma/client";
 import type { SeasonHonor } from "../lib/stats/season-honors";
+import { saveAdminData, signInAdmin, toggleSeason } from "./support/admin";
 
 const db = new PrismaClient({ datasources: { db: { url: process.env.E2E_DATABASE_URL } } });
 test.afterAll(() => db.$disconnect());
@@ -92,18 +93,10 @@ test("ended seasons recompute six internal honors after admin corrections and di
     await dialog.getByRole("button", { name: /close|关闭/i }).click();
     await expect(dialog).toBeHidden();
 
-    const login = await admin.request.post("/api/admin/login", { data: {
-      username: process.env.ADMIN_USERNAME, password: process.env.ADMIN_PASSWORD
-    } });
-    expect(login.ok()).toBeTruthy();
+    await signInAdmin(admin);
     await admin.goto("/seasons");
-    async function toggle(year: string, status: "已结束" | "进行中") {
-      const row = admin.getByRole("row").filter({ hasText: year + "-03-31" });
-      await row.getByRole("button", { name: "标记为" + status }).click();
-      await expect(row.getByText(status, { exact: true })).toBeVisible();
-    }
-    await toggle("2025", "已结束");
-    await toggle("2026", "已结束");
+    await toggleSeason(admin, old, "已结束");
+    await toggleSeason(admin, current, "已结束");
     const published = await getHonors();
     expect(published.seasons.map(season => season.id)).toEqual([current, old]);
     expect(published.selectedSeasonId).toBe(current);
@@ -148,10 +141,9 @@ test("ended seasons recompute six internal honors after admin corrections and di
     await expect(dialog).toHaveCSS("transform", "none");
     await page.screenshot({ path: info.outputPath("honors-desktop.png"), animations: "disabled" });
     async function adjust(playerId: string, metric: string, value: number) {
-      const response = await admin.request.post("/api/players/" + playerId + "/stat-adjustments", {
-        data: { seasonId: current, metric, value, operation: "ADJUST", reason: "内部更正原因" }
+      await saveAdminData(admin, "/api/players/" + playerId + "/stat-adjustments", "POST", {
+        seasonId: current, metric, value, operation: "ADJUST", reason: "内部更正原因"
       });
-      expect(response.status()).toBe(201);
     }
     await adjust(c.id, "EXTERNAL_GOALS", 40);
     expect((await getHonors()).honors[0]).toEqual(published.honors[0]);
@@ -163,18 +155,17 @@ test("ended seasons recompute six internal honors after admin corrections and di
     await expect(award("金靴").locator("li b")).toHaveText(["9球"]);
     await expect(award("积分王")).toContainText(c.name);
     await expect(award("最佳门将")).toContainText(c.name);
-    const profile = await admin.request.patch("/api/players/" + c.id, { data: { position: "前锋" } });
-    expect(profile.ok()).toBeTruthy();
+    await saveAdminData(admin, "/api/players/" + c.id, "PATCH", { position: "前锋" });
     await refresh.click();
     await expect(award("最佳门将").locator("li strong")).toHaveText([b.name + "#8"]);
     await expect(award("最佳门将").locator("li b")).toHaveText(["6分"]);
     expect(await (await page.request.get("/api/public/overview?seasonId=" + current)).text()).not.toContain("内部更正原因");
-    await toggle("2026", "进行中");
+    await toggleSeason(admin, current, "进行中");
     await refresh.click();
     await expect(select).toHaveValue(old);
     await expect(select.locator("option")).toHaveCount(1);
     await expect(dialog.getByText("暂缺", { exact: true })).toHaveCount(6);
-    expect((await admin.request.delete("/api/seasons/" + old)).ok()).toBeTruthy();
+    await saveAdminData(admin, "/api/seasons/" + old, "DELETE");
     await refresh.click();
     await expect(dialog.getByText("还没有已结束的赛季")).toBeVisible();
   } finally {

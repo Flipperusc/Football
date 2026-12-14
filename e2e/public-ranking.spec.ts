@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import sharp from "sharp";
 import { rankingRuleGroups } from "../lib/ranking-rules";
 
 const seasons = ["春", "夏", "秋"].map((name, index) => ({ id: String(index), name: name + "季联赛", status: "ACTIVE" }));
@@ -80,6 +81,15 @@ test("public ranking controls fit phone widths and expose all 15 rankings", asyn
   await page.keyboard.press("Escape");
   await expect(choices).toBeHidden();
   await expect(more).toHaveText("门将榜");
+  await more.click();
+  await choices.getByRole("button", { name: "取消" }).click();
+  await expect(choices).toBeHidden();
+  await expect(more).toHaveText("门将榜");
+  await more.click();
+  await expect(choices.getByRole("button", { name: "门将榜" })).toBeFocused();
+  await page.mouse.click(5, 5);
+  await expect(choices).toBeHidden();
+  await expect(more).toHaveText("门将榜");
   await page.getByRole("button", { name: "规则", exact: true }).click();
   const rules = page.getByRole("dialog", { name: "榜单规则" });
   await expect(rules.getByRole("heading", { name: "门将榜" })).toBeVisible();
@@ -132,4 +142,54 @@ test("player drawer and out-of-order season loads preserve the selected ranking"
   await page.getByRole("button", { name: "重新加载" }).click();
   await expect(page).toHaveURL(/season=0/);
   await expect(page.getByRole("tab", { name: "总助攻榜" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("photo cover, namesakes, direct links and roster details survive season changes", async ({ page }, info) => {
+  const cover = await sharp({ create: { width: 800, height: 400, channels: 3, background: "#1252a5" } }).png().toBuffer();
+  await page.route("**/api/uploads?*", route => route.fulfill({ body: cover, contentType: "image/png" }));
+  await page.route("**/api/public/overview*", route => {
+    const id = new URL(route.request().url()).searchParams.get("seasonId") ?? "0";
+    const source = overview(id);
+    const names = ["林峰", "林峰", "欧阳明远"];
+    return route.fulfill({ json: {
+      ...source,
+      seasons: source.seasons.map((season) => ({ ...season, name: season.name + " · 球队联赛常规赛" })),
+      stats: source.stats.slice(0, 3).map((player, i) => ({ ...player, name: names[i] })),
+      players: source.players.slice(0, 3).map((player, i) => ({ ...player, name: names[i] })),
+      photos: [{ id: "cover", imageUrl: "/uploads/team-photos/cover.png", caption: "球队合影" }]
+    } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?season=1&player=1");
+  const drawer = page.getByRole("dialog");
+  const season = page.getByLabel("选择赛季", { exact: true });
+  await expect(season).toHaveValue("1");
+  await expect(drawer.locator(".public-player-profile")).toContainText("#2");
+  await page.reload();
+  await expect(drawer.locator(".public-player-profile")).toContainText("#2");
+  await drawer.locator(".ant-drawer-close").click();
+  await expect(drawer).toBeHidden();
+  await expect(page).not.toHaveURL(/player=/);
+  await page.getByLabel("查找球员").fill("林峰");
+  await page.locator(".club-lookup-item").filter({ hasText: "#1" }).click();
+  await expect(drawer.locator(".public-player-profile")).toContainText("#1");
+  await drawer.locator(".ant-drawer-close").click();
+  await expect(drawer).toBeHidden();
+  await page.locator(".public-player-card").filter({ hasText: "#2" }).click();
+  await expect(drawer.locator(".public-player-profile")).toContainText("#2");
+  await drawer.locator(".ant-drawer-close").click();
+  await expect(drawer).toBeHidden();
+  await season.selectOption("2");
+  await expect(page).toHaveURL(/season=2/);
+  await expect(page.getByRole("button", { name: "查看全部 1 张" })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const width of [360, 390, 921, 1001, 1101, 1366]) {
+    await page.setViewportSize({ width, height: width === 360 ? 800 : 844 });
+    await expect(page.locator(".club-cover")).toHaveJSProperty("naturalWidth", 800);
+    await expect(season).toBeInViewport({ ratio: 1 });
+    await expect(page.getByLabel("查找球员")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".public-ranking-row").nth(2)).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (width === 390) await page.screenshot({ path: info.outputPath("home-with-photo.png"), animations: "disabled" });
+  }
 });

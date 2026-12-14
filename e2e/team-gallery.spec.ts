@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { getDisplayImageUrl } from "../lib/image-url";
+import { saveAdminData, signInAdmin } from "./support/admin";
 
 const db = new PrismaClient({ datasources: { db: { url: process.env.E2E_DATABASE_URL } } });
 test.afterAll(() => db.$disconnect());
@@ -63,26 +64,25 @@ test("admin hides one of thirteen photos and a visitor can swipe, recover, and s
   const photos: { id: string; imageUrl: string; caption: string }[] = [];
   const files: Buffer[] = [];
   try {
-    const login = await admin.request.post("/api/admin/login", { data: {
-      username: process.env.ADMIN_USERNAME, password: process.env.ADMIN_PASSWORD
-    } });
-    expect(login.ok()).toBeTruthy();
+    await signInAdmin(admin);
     for (let i = 0; i <= 12; i++) {
       const file = await sharp({ create: {
         width: i % 2 ? 768 : 1280, height: i % 2 ? 1280 : 768, channels: 3,
         background: { r: 15 + i * 8, g: 70 + i * 10, b: 166 - i * 6 }
       } }).png().toBuffer();
       files.push(file);
-      const uploaded = await admin.request.post("/api/uploads/team-photo", { multipart: {
-        file: { name: "team-" + i + ".png", mimeType: "image/png", buffer: file }
-      } });
-      expect(uploaded.status()).toBe(201);
-      const { url } = await uploaded.json();
-      const added = await admin.request.post("/api/team-photos", { data: {
-        imageUrl: url, caption: i ? "冬训合影 " + i : "暂不公开", sortOrder: i
-      } });
-      expect(added.status()).toBe(201);
-      photos.push(await added.json());
+      const imageUrl = await admin.evaluate(async (image) => {
+        const form = new FormData();
+        const blob = await (await fetch("data:image/png;base64," + image)).blob();
+        form.append("file", blob, "team.png");
+        const upload = await fetch("/api/uploads/team-photo", { method: "POST", body: form });
+        if (!upload.ok) throw new Error("Photo upload failed with " + upload.status);
+        return (await upload.json()).url;
+      }, file.toString("base64"));
+      const added = await saveAdminData<typeof photos[number]>(admin, "/api/team-photos", "POST", {
+        imageUrl, caption: i ? "冬训合影 " + i : "暂不公开", sortOrder: i
+      });
+      photos.push(added);
     }
     await admin.goto("/team-photos");
     const hiddenRow = admin.getByRole("row").filter({ has: admin.getByAltText("暂不公开") });
@@ -101,10 +101,11 @@ test("admin hides one of thirteen photos and a visitor can swipe, recover, and s
     const seventh = album.getByRole("button", { name: /查看第 7 张/ });
     await expect(album.locator(".gallery-thumbnail")).toHaveCount(12);
     await expect(album).not.toContainText("暂不公开");
+    await expect(album).toHaveCSS("transform", "none");
+    await page.screenshot({ path: info.outputPath("album.png"), animations: "disabled" });
     await album.locator(".gallery-album-grid").evaluate(el => { el.scrollTop = 170; });
     const scrollTop = await album.locator(".gallery-album-grid").evaluate(el => el.scrollTop);
     expect(scrollTop).toBeGreaterThan(0);
-    await page.screenshot({ path: info.outputPath("album.png"), animations: "disabled" });
     await seventh.click();
     const viewer = page.getByRole("dialog", { name: /球队风采/ });
     const save = viewer.getByRole("link", { name: "保存图片" });
@@ -146,6 +147,14 @@ test("admin hides one of thirteen photos and a visitor can swipe, recover, and s
     await expect(viewer).toContainText("12 / 12");
     await expect(viewer.getByRole("button", { name: "下一张" })).toBeDisabled();
     await expect(save).toHaveAttribute("href", getDisplayImageUrl(photos[12].imageUrl));
+    for (let i = 11; i >= 7; i--) {
+      await swipe(page, "right");
+      await expect(viewer).toContainText(i + " / 12");
+    }
+    for (let i = 8; i <= 12; i++) {
+      await swipe(page, "left");
+      await expect(viewer).toContainText(i + " / 12");
+    }
     await page.keyboard.press("Escape");
     await expect(viewer).toBeHidden();
     await expect(seventh).toBeFocused();
@@ -161,10 +170,13 @@ test("admin hides one of thirteen photos and a visitor can swipe, recover, and s
     await page.screenshot({ path: info.outputPath("viewer-desktop.png"), animations: "disabled" });
     await page.keyboard.press("Escape");
     await expect(viewer).toBeHidden();
-    const reordered = await admin.request.patch("/api/team-photos/" + photos[12].id, { data: { sortOrder: 1 } });
-    expect(reordered.ok()).toBeTruthy();
+    await saveAdminData(admin, "/api/team-photos/" + photos[12].id, "PATCH", { sortOrder: 1 });
     await page.reload();
     await expect(page.locator(".gallery-thumbnail").first()).toContainText("冬训合影 12");
+    await saveAdminData(admin, "/api/team-photos/" + photos[12].id, "DELETE");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "查看全部 11 张" })).toBeVisible();
+    await expect(page.locator(".gallery-thumbnail").first()).toContainText("冬训合影 1");
   } finally {
     await admin.close();
     await db.teamPhoto.deleteMany({ where: { id: { in: photos.map(photo => photo.id) } } });
