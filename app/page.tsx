@@ -6,11 +6,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Tag } from "antd";
 import {
-  Activity, ArrowRight, CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake, Images,
+  Activity, ArrowRight, CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake,
   LockKeyhole, Medal, Menu, RefreshCw, Search, Shield, Shirt, Target, TrendingUp, Trophy, UsersRound
 } from "lucide-react";
 import { RankingRulesModal } from "@/components/RankingRulesModal";
 import { PublicRankingTabs } from "@/components/PublicRankingTabs";
+import { TeamGallery } from "@/components/TeamGallery";
 import type { Player, PlayerStats, Season, TeamPhoto, TeamSetting } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
@@ -313,44 +314,6 @@ function LatestMatch({ match }: { match?: PublicMatchDaySummary }) {
   );
 }
 
-function GalleryImage({ photo, index, onImageError }: {
-  photo: TeamPhoto;
-  index: number;
-  onImageError: (src: string) => void;
-}) {
-  const { ref, ready } = useNearViewport<HTMLImageElement>();
-  return (
-    <img ref={ref} src={ready ? getDisplayImageUrl(photo.imageUrl, "gallery") : undefined}
-      alt={ready ? photo.caption ?? "球队风采 " + (index + 1) : ""}
-      onError={() => onImageError(photo.imageUrl)} />
-  );
-}
-
-function TeamGallery({ photos, onImageError }: { photos: TeamPhoto[]; onImageError: (src: string) => void }) {
-  const [previewPhoto, setPreviewPhoto] = useState<TeamPhoto>();
-  const visiblePhotos = photos.slice(0, 7);
-  return (
-    <>
-      {photos.length ? (
-        <div className="public-gallery-grid">
-          {visiblePhotos.map((photo, index) => (
-            <button className={"public-gallery-item " + (index === 0 ? "public-gallery-featured" : "")} key={photo.id} type="button" onClick={() => setPreviewPhoto(photo)}>
-              <GalleryImage photo={photo} index={index} onImageError={onImageError} />
-              {photo.caption || (index === visiblePhotos.length - 1 && photos.length > visiblePhotos.length) ? <span className="public-gallery-shade" /> : null}
-              {photo.caption ? <strong>{photo.caption}</strong> : null}
-              {index === visiblePhotos.length - 1 && photos.length > visiblePhotos.length ? <span className="public-gallery-more">+{photos.length - visiblePhotos.length}</span> : null}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="public-gallery-empty"><Images size={34} /><strong>球队精彩瞬间正在整理</strong><span>比赛、训练和聚会照片会展示在这里</span></div>
-      )}
-      <Modal open={Boolean(previewPhoto)} footer={null} centered width={860} className="public-photo-modal" onCancel={() => setPreviewPhoto(undefined)} title={previewPhoto?.caption ?? "球队风采"}>
-        {previewPhoto ? <img className="public-photo-preview" src={getDisplayImageUrl(previewPhoto.imageUrl)} alt={previewPhoto.caption ?? "球队风采"} /> : null}
-      </Modal>
-    </>
-  );
-}
 export default function PublicTeamPage() {
   const router = useRouter();
   const { message } = App.useApp();
@@ -372,7 +335,7 @@ export default function PublicTeamPage() {
   const [loginLoading, setLoginLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>();
-  const [hiddenPhotos, setHiddenPhotos] = useState<string[]>([]);
+  const [failedCovers, setFailedCovers] = useState<string[]>([]);
 
   async function load(nextSeasonId?: string, initial = false) {
     const version = ++loadVersion.current;
@@ -386,7 +349,7 @@ export default function PublicTeamPage() {
       const data = await requestJson<PublicOverview>("/api/public/overview" + query);
       if (version !== loadVersion.current) return;
       setOverview(data);
-      setHiddenPhotos([]);
+      setFailedCovers([]);
       if (initial) {
         const playerId = params.get("player");
         if (playerId) setSelectedPlayer(data.players.find((player) => player.id === playerId));
@@ -436,10 +399,8 @@ export default function PublicTeamPage() {
   const stats = overview?.stats ?? [];
   const activities = overview?.activities ?? [];
   const matchDays = overview?.matches ?? [];
-  const teamPhotos = (overview?.photos ?? []).filter((photo) => !hiddenPhotos.includes(photo.imageUrl));
-  function hideBrokenPhoto(src: string) {
-    if (src) setHiddenPhotos((prev) => prev.includes(src) ? prev : [...prev, src]);
-  }
+  const teamPhotos = overview?.photos ?? [];
+  const cover = teamPhotos.find((photo) => photo.imageUrl && !failedCovers.includes(photo.imageUrl));
   const teamLogoUrl = getDisplayImageUrl(overview?.settings.logoUrl, "logo");
   const currentSeason = seasons.find((season) => season.id === seasonId);
   const latestMatch = matchDays[0];
@@ -654,11 +615,11 @@ export default function PublicTeamPage() {
 
       <div className="club-container">
         <section className="club-banner" aria-label="球队数据中心">
-          {teamPhotos[0] ? (
+          {cover ? (
             <picture style={{ display: "contents" }}>
-              <source media="(max-width: 640px)" srcSet={getDisplayImageUrl(teamPhotos[0].imageUrl, "gallery")} />
-              <img className="club-cover" {...{ fetchpriority: "high" }} src={getDisplayImageUrl(teamPhotos[0].imageUrl, "cover")}
-                alt="" onError={() => hideBrokenPhoto(teamPhotos[0].imageUrl)} />
+              <source media="(max-width: 640px)" srcSet={getDisplayImageUrl(cover.imageUrl, "gallery")} />
+              <img className="club-cover" {...{ fetchpriority: "high" }} src={getDisplayImageUrl(cover.imageUrl, "cover")}
+                alt="" onError={() => setFailedCovers((prev) => [...prev, cover.imageUrl])} />
             </picture>
           ) : null}
           <h1>球队数据中心</h1>
@@ -722,13 +683,7 @@ export default function PublicTeamPage() {
               </aside>
             </div>
 
-            <section className="public-section" id="gallery">
-              <div className="public-section-heading">
-                <div><h2>球队风采</h2><p>比赛、训练和聚会中的精彩瞬间。</p></div>
-                <span className="public-section-count">{teamPhotos.length} 张照片</span>
-              </div>
-              <TeamGallery photos={teamPhotos} onImageError={hideBrokenPhoto} />
-            </section>
+            <TeamGallery photos={teamPhotos} />
 
             <section className="public-section" id="players">
               <div className="public-section-heading public-roster-heading">

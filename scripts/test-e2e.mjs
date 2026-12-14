@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,9 @@ function run(command, args, quiet = false) {
   });
 }
 const dataDir = path.join(state, "postgres");
+// The test server and Playwright must never write into the team's upload directory.
+const uploads = mkdtempSync(path.join(state, "uploads-"));
+env.UPLOAD_DIR = uploads;
 let startedPostgres = false;
 try {
   if (!process.env.E2E_DATABASE_URL) {
@@ -46,5 +49,11 @@ try {
   console.error(error.message);
   process.exitCode = 1;
 } finally {
-  if (startedPostgres) await run(pg("pg_ctl"), ["-D", dataDir, "-m", "fast", "-w", "stop"], true);
+  try {
+    if (path.dirname(path.resolve(uploads)) === state && path.basename(uploads).startsWith("uploads-")) {
+      rmSync(uploads, { recursive: true, force: true, maxRetries: 3 });
+    }
+  } finally {
+    if (startedPostgres) await run(pg("pg_ctl"), ["-D", dataDir, "-m", "fast", "-w", "stop"], true);
+  }
 }
