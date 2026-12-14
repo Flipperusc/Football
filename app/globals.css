@@ -92,7 +92,7 @@ a {
 .club-season,
 .public-admin-button,
 .public-nav,
-.public-nav a,
+.public-nav :is(a, button),
 .club-menu {
   display: flex;
   align-items: center;
@@ -149,15 +149,24 @@ a {
   gap: 36px;
 }
 
-.public-nav a {
+.public-nav :is(a, button) {
   position: relative;
   height: 100%;
+  white-space: nowrap;
   color: #415574;
   font-size: 15px;
   font-weight: 600;
 }
 
-.public-nav a:hover,
+.public-nav button {
+  border: 0;
+  padding: 0;
+  font-family: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.public-nav :is(a, button):hover,
 .public-admin-button:hover,
 .club-menu:hover,
 .public-rules-trigger:hover {
@@ -251,6 +260,146 @@ a {
 
 .club-mobile-menu .ant-dropdown-menu-item {
   min-height: 44px;
+}
+
+.honors-modal .ant-modal-content {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  color: #102344;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.honors-modal .ant-modal-header {
+  padding: 19px 24px 14px;
+  margin: 0;
+  background: var(--navy);
+}
+.honors-modal .ant-modal-title { display: flex; align-items: center; gap: 10px; color: white; font-size: 21px; }
+.honors-modal .ant-modal-title svg { color: #ffd681; }
+.honors-modal .ant-modal-close, .honors-modal .ant-modal-close:hover {
+  width: 44px;
+  height: 44px;
+  top: 12px;
+  right: 12px;
+  color: #fff;
+}
+.honors-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  background: var(--navy);
+  color: white;
+  padding: 0 24px 16px;
+}
+.honors-controls label {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 50px;
+  gap: 12px;
+  padding: 8px 38px 8px 12px;
+  border-radius: 9px;
+  border: 1px solid #46618d;
+  background: #133263;
+  font-size: 16px;
+  font-weight: 650;
+}
+.honors-controls label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.honors-controls label svg { position: absolute; right: 12px; top: calc(50% - 9px); }
+.honors-controls label small { font-size: 13px; color: #d3e4ff; font-weight: 450; white-space: nowrap; }
+.honors-controls select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  font-size: 16px;
+  cursor: pointer;
+  opacity: 0;
+}
+.honors-controls label:focus-within, .honors-controls button:focus-visible { outline: 2px solid #a5caff; }
+.honors-controls button {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 4px;
+  background: none;
+  border: none;
+  font: inherit;
+  color: #e3edff;
+  cursor: pointer;
+}
+.honors-controls button:disabled { opacity: .6; cursor: wait; }
+.honors-controls p { order: 1; width: 100%; margin: 0; color: #cdddf8; font-size: 14px; }
+.honors-status {
+  min-height: min(240px, 38vh);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  font-size: 16px;
+  color: #536580;
+}
+.honors-status svg { color: #967025; }
+.honors-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-height: calc(94vh - 194px);
+  max-height: calc(94dvh - 194px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 24px 8px;
+}
+.honors-grid:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.season-honor { padding: 18px 0; border-bottom: 1px solid #dfe6f0; }
+.season-honor:nth-child(odd) { padding-right: 24px; border-right: 1px solid #dfe6f0; }
+.season-honor:nth-child(even) { padding-left: 24px; }
+.season-honor:nth-last-child(-n+2) { border-bottom: 0; }
+.season-honor h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #825713;
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0 0 10px;
+}
+.season-honor h3 span { font-size: 12px; padding: 1px 6px; background: #fff0ce; border-radius: 4px; }
+.season-honor ul, .season-honor p { margin: 0; padding: 0; list-style: none; }
+.season-honor li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  font-size: 17px;
+  line-height: 1.4;
+}
+.season-honor li + li { margin-top: 10px; }
+.season-honor strong { overflow-wrap: anywhere; }
+.season-honor b { font-size: 24px; color: #0b3b91; }
+.season-honor small, .season-honor p { color: #536580; font-size: 14px; font-weight: 500; }
+.season-honor li small { display: inline-block; margin-left: 5px; }
+.season-honor > small { display: block; margin-top: 7px; font-size: 13px; }
+@media (max-width: 680px) {
+  .honors-modal .ant-modal-header { padding-inline: 16px; }
+  .honors-controls { padding-inline: 16px; gap: 10px; }
+  .honors-controls label { flex-direction: column; align-items: stretch; gap: 0; padding-left: 10px; }
+  .honors-controls label small { font-size: 12px; }
+  .honors-controls p { font-size: 13px; }
+  .honors-grid { display: block; padding-inline: 16px; max-height: calc(94dvh - 210px); }
+  .honors-grid .season-honor:nth-child(n) { border-right: 0; padding: 16px 0; }
+  .honors-grid .season-honor:not(:last-child) { border-bottom: 1px solid #dfe6f0; }
+}
+@media (max-width: 370px) {
+  .honors-controls { padding-inline: 12px; gap: 4px; }
+  .honors-controls button { font-size: 0; gap: 0; }
 }
 
 /* Keep the club photo separate from the search controls. */
@@ -1590,6 +1739,12 @@ a {
   }
   .club-banner .club-lookup { width: min(320px, 100%); }
   .public-roster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 921px) and (max-width: 1000px) {
+  .public-topbar .club-container { gap: 20px; }
+  .public-nav { gap: 14px; }
+  .club-season select { max-width: 174px; }
 }
 
 @media (max-width: 920px) {

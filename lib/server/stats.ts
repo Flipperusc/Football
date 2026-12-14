@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import { buildSeasonHonors } from "@/lib/stats/season-honors";
 import {
   calculateSeasonPlayerStats,
   rankGoalkeepers,
@@ -93,11 +95,14 @@ function rankAveragePlayers(
   return rankPlayers(eligible, key);
 }
 
-export async function loadSeasonStats(seasonId: string) {
+async function loadSeasonData(db: Prisma.TransactionClient, seasonId: string, scope: "all" | "honors") {
   const [season, players, matchDays, statAdjustments] = await Promise.all([
-    prisma.season.findUnique({ where: { id: seasonId } }),
-    prisma.player.findMany({ orderBy: { name: "asc" } }),
-    prisma.matchDay.findMany({
+    db.season.findUnique({ where: { id: seasonId } }),
+    db.player.findMany({
+      select: { id: true, name: true, position: true, jerseyNumber: true, avatarUrl: true },
+      orderBy: { name: "asc" }
+    }),
+    db.matchDay.findMany({
       where: { seasonId, parseStatus: "CONFIRMED" },
       include: {
         assignments: true,
@@ -109,8 +114,9 @@ export async function loadSeasonStats(seasonId: string) {
       },
       orderBy: { date: "asc" }
     }),
-    prisma.playerStatAdjustment.findMany({
+    db.playerStatAdjustment.findMany({
       where: { seasonId },
+      select: { playerId: true, metric: true, operation: true, value: true },
       orderBy: { createdAt: "asc" }
     })
   ]);
@@ -122,7 +128,7 @@ export async function loadSeasonStats(seasonId: string) {
     name: player.name,
     position: player.position
   }));
-  const avatarUrlByPlayerId = new Map(players.map((player) => [player.id, player.avatarUrl]));
+  const profileByPlayerId = new Map(players.map((player) => [player.id, player]));
   const typedMatchDays: MatchDayInput[] = matchDays.map((matchDay) => ({
     id: matchDay.id,
     seasonId: matchDay.seasonId,
@@ -136,7 +142,10 @@ export async function loadSeasonStats(seasonId: string) {
       pointsEligible: assignment.pointsEligible
     }))
   );
-  const goalEvents: GoalEventInput[] = matchDays.flatMap((matchDay) =>
+  // Keep both sets of assignments for public tie ordering. Only internal games
+  // can contribute goals, assists, points or awards to the hall of fame.
+  const scoringDays = scope === "honors" ? matchDays.filter((day) => day.type === "INTERNAL") : matchDays;
+  const goalEvents: GoalEventInput[] = scoringDays.flatMap((matchDay) =>
     matchDay.goalEvents.map((event) => ({
       matchDayId: event.matchDayId,
       matchType: event.matchType,
@@ -147,7 +156,7 @@ export async function loadSeasonStats(seasonId: string) {
       count: event.count
     }))
   );
-  const awards: AwardInput[] = matchDays.flatMap((matchDay) =>
+  const awards: AwardInput[] = scoringDays.flatMap((matchDay) =>
     matchDay.awards.map((award) => ({
       matchDayId: award.matchDayId,
       name: award.name,
@@ -164,7 +173,7 @@ export async function loadSeasonStats(seasonId: string) {
       (bestDefenderPointsByPlayerMatchday.get(key) ?? 0) + award.points
     );
   }
-  const playerPoints: PlayerPointInput[] = matchDays.flatMap((matchDay) =>
+  const playerPoints: PlayerPointInput[] = scoringDays.flatMap((matchDay) =>
     matchDay.playerPoints.map((point) => {
       const excludedPoints = Math.min(
         bestDefenderPointsByPlayerMatchday.get(`${point.matchDayId}:${point.playerId}`) ?? 0,
@@ -190,21 +199,38 @@ export async function loadSeasonStats(seasonId: string) {
       playerPoints,
       awards
     }),
-    statAdjustments.map((adjustment) => ({
-      playerId: adjustment.playerId,
-      metric: adjustment.metric,
-      operation: adjustment.operation,
-      value: adjustment.value
-    }))
+    statAdjustments
   ).map((row) => ({
     ...row,
-    avatarUrl: avatarUrlByPlayerId.get(row.playerId) ?? null
+    avatarUrl: profileByPlayerId.get(row.playerId)?.avatarUrl ?? null,
+    jerseyNumber: profileByPlayerId.get(row.playerId)?.jerseyNumber ?? null
   }));
 
+  return { season, matchDays, playerStats };
+}
+
+export async function loadSeasonHonors(requestedId?: string) {
+  // Read status, winners and tie order from a single version of the season.
+  return prisma.$transaction(async (db) => {
+    const seasons = await db.season.findMany({
+      where: { status: "ENDED" },
+      select: { id: true, name: true, startDate: true, endDate: true },
+      orderBy: [{ endDate: "desc" }, { startDate: "desc" }, { id: "asc" }]
+    });
+    const selected = seasons.find((season) => season.id === requestedId) ?? seasons[0];
+    if (!selected) return { seasons, selectedSeasonId: null, honors: [] };
+    const data = await loadSeasonData(db, selected.id, "honors");
+    if (!data) throw new Error("赛季数据不可用");
+    return { seasons, selectedSeasonId: selected.id, honors: buildSeasonHonors(data.playerStats) };
+  }, { isolationLevel: "RepeatableRead" });
+}
+
+export async function loadSeasonStats(seasonId: string) {
+  const data = await loadSeasonData(prisma, seasonId, "all");
+  if (!data) return null;
+  const { playerStats } = data;
   return {
-    season,
-    matchDays,
-    playerStats,
+    ...data,
     rankings: {
       goals: rankPlayers(playerStats, "totalGoals"),
       assists: rankPlayers(playerStats, "totalAssists"),

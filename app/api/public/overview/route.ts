@@ -45,7 +45,6 @@ export async function GET(request: Request) {
               metric: true,
               operation: true,
               value: true,
-              reason: true,
               createdAt: true
             },
             orderBy: { createdAt: "desc" }

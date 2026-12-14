@@ -43,7 +43,7 @@ type AdjustmentActivityInput = {
   metric: StatAdjustmentMetric;
   operation: StatAdjustmentOperation;
   value: number;
-  reason: string;
+  reason?: string;
   createdAt: Date | string;
 };
 
@@ -155,7 +155,8 @@ export function buildPlayerActivities(
       id: `manual-${adjustment.id}`,
       playerId: adjustment.playerId,
       occurredAt: occurredAt(adjustment.createdAt),
-      description: `${monthDay(adjustment.createdAt)}人工调整${statAdjustmentMetricLabels[adjustment.metric]}：${adjustment.reason}`,
+      description: `${monthDay(adjustment.createdAt)}人工调整${statAdjustmentMetricLabels[adjustment.metric]}` +
+        (adjustment.reason ? "：" + adjustment.reason : ""),
       changeLabel: manualChangeLabel(adjustment.metric, adjustment.operation, adjustment.value),
       kind: "MANUAL"
     });

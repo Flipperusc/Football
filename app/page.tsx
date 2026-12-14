@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,10 +12,13 @@ import {
 import { RankingRulesModal } from "@/components/RankingRulesModal";
 import { PublicRankingTabs } from "@/components/PublicRankingTabs";
 import { TeamGallery } from "@/components/TeamGallery";
+import { PublicPlayerAvatar } from "@/components/PublicPlayerAvatar";
+import { SeasonHonors } from "@/components/SeasonHonors";
 import type { Player, PlayerStats, Season, TeamPhoto, TeamSetting } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
 import { getRankingRule } from "@/lib/ranking-rules";
+import { rankGoalkeepers, rankPublicPlayers } from "@/lib/stats/calculate";
 import type { PlayerActivity } from "@/lib/stats/player-activity";
 import {
   AVERAGE_RANKING_MIN_APPEARANCES,
@@ -79,25 +82,10 @@ const navigation = [
   { href: "#gallery", label: "球队风采" },
   { href: "#players", label: "球员阵容" }
 ];
-const avatarPalettes = [
-  ["#dbebff", "#173f9e"], ["#e2e6fd", "#343d93"], ["#d2f2f7", "#075d76"], ["#dce5f0", "#294566"]
-];
 const teamLabels: Record<TeamResultSummary["teamColor"], string> = {
   RED: "红队", GREEN: "绿队", BLUE: "蓝队", WHITE: "白队"
 };
 
-function avatarStyle(name: string): CSSProperties {
-  const hash = Array.from(name).reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  const palette = avatarPalettes[hash % avatarPalettes.length];
-  return { backgroundColor: palette[0], color: palette[1] };
-}
-function avatarLabel(name: string) {
-  const trimmed = name.trim();
-  if (!trimmed) return "球员";
-  const words = trimmed.split(/\s+/);
-  if (words.length > 1) return words.slice(0, 2).map((word) => word[0]).join("").toUpperCase();
-  return Array.from(trimmed).slice(0, 2).join("");
-}
 function formatRate(value?: number) {
   return (value ?? 0).toFixed(2);
 }
@@ -117,42 +105,6 @@ function ClubMark({ logoUrl }: { logoUrl: string }) {
   );
 }
 
-function useNearViewport<T extends HTMLElement>(priority = false) {
-  const ref = useRef<T>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (priority || seen || !ref.current) return;
-    if (!window.IntersectionObserver) {
-      setSeen(true);
-      return;
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setSeen(true);
-    }, { rootMargin: "120px 0px" });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [priority, seen]);
-  return { ref, ready: priority || seen };
-}
-
-function PlayerAvatar({ player, className, showJersey, priority }: {
-  player: Pick<Player, "name" | "avatarUrl" | "jerseyNumber">;
-  className: string;
-  showJersey?: boolean;
-  priority?: boolean;
-}) {
-  const { ref, ready } = useNearViewport<HTMLSpanElement>(priority);
-  const src = getDisplayImageUrl(player.avatarUrl, showJersey ? "portrait" : "avatar");
-  const [failedSrc, setFailedSrc] = useState("");
-  return (
-    <span ref={ref} className={className} style={avatarStyle(player.name)}>
-      {ready && src && src !== failedSrc
-        ? <img src={src} alt="" {...{ fetchpriority: priority ? "high" : "auto" }} onError={() => setFailedSrc(src)} />
-        : <span aria-hidden="true">{avatarLabel(player.name)}</span>}
-      {showJersey && player.jerseyNumber ? <small className="public-jersey">#{player.jerseyNumber}</small> : null}
-    </span>
-  );
-}
 
 function matchesPlayer(player: Player, keyword: string) {
   return [player.name, player.position, player.jerseyNumber]
@@ -169,7 +121,7 @@ function PlayerLookup({ players, onOpenPlayer }: {
     value: player.id,
     label: (
       <span className="club-lookup-item">
-        <PlayerAvatar player={player} className="public-mini-avatar" />
+        <PublicPlayerAvatar player={player} className="public-mini-avatar" />
         <strong>{player.name}</strong>
         <span>{[player.jerseyNumber ? "#" + player.jerseyNumber : "", player.position, player.status === "INACTIVE" ? "停用" : ""].filter(Boolean).join(" · ")}</span>
       </span>
@@ -206,27 +158,6 @@ function PlayerLookup({ players, onOpenPlayer }: {
 function safeAverage(total: number, appearances: number) {
   return appearances > 0 ? total / appearances : 0;
 }
-function rankBy(rows: PlayerStats[], valueGetter: (row: PlayerStats) => number) {
-  return [...rows].filter((row) => valueGetter(row) > 0).sort((a, b) => {
-    const valueDiff = valueGetter(b) - valueGetter(a);
-    if (valueDiff !== 0) return valueDiff;
-    const appearanceDiff = b.totalAppearances - a.totalAppearances;
-    if (appearanceDiff !== 0) return appearanceDiff;
-    return a.name.localeCompare(b.name, "zh-CN");
-  });
-}
-
-function rankGoalkeeperRows(rows: PlayerStats[]) {
-  return [...rows]
-    .filter((row) => row.position?.trim() === "门将")
-    .sort(
-      (a, b) =>
-        b.internalSeasonPoints - a.internalSeasonPoints ||
-        b.internalAppearances - a.internalAppearances ||
-        a.name.localeCompare(b.name, "zh-CN")
-    );
-}
-
 function RankingBoard({
   definition, scope, expanded, onToggleExpanded, onOpenPlayer
 }: {
@@ -251,7 +182,7 @@ function RankingBoard({
             <li key={row.playerId}>
               <button className="public-ranking-row" type="button" onClick={() => onOpenPlayer(row.playerId)}>
                 <span className="public-rank-index">{index + 1}</span>
-                <PlayerAvatar player={row} className="public-mini-avatar" priority={index < 3} />
+                <PublicPlayerAvatar player={row} className="public-mini-avatar" priority={index < 3} />
                 <strong className="public-rank-name">{row.name}</strong>
                 <span className="public-rank-context">
                   {metricLabel === "场" ? row.position : "出勤 " + appearances + " 场"}
@@ -331,6 +262,7 @@ export default function PublicTeamPage() {
   const [rosterExpanded, setRosterExpanded] = useState(false);
   const [selectedPlayer, setSelectedPlayer] = useState<Player>();
   const [loginOpen, setLoginOpen] = useState(false);
+  const [honorsOpen, setHonorsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -465,7 +397,7 @@ export default function PublicTeamPage() {
         title: rule?.title ?? title,
         description: rule?.description ?? description,
         icon,
-        rows: rankBy(candidates, valueGetter),
+        rows: rankPublicPlayers(candidates, valueGetter),
         valueGetter,
         metricLabel,
         formatter,
@@ -495,7 +427,7 @@ export default function PublicTeamPage() {
         title: getRankingRule("internal-goalkeepers")?.title ?? "门将榜",
         description: getRankingRule("internal-goalkeepers")?.description ?? "按队内积分和出勤排序",
         icon: <Shield size={18} />,
-        rows: rankGoalkeeperRows(stats),
+        rows: rankGoalkeepers(stats),
         valueGetter: (row) => row.internalSeasonPoints,
         metricLabel: "分"
       },
@@ -572,6 +504,7 @@ export default function PublicTeamPage() {
           </a>
           <nav className="public-nav" aria-label="前台导航">
             {navigation.map(({ href, label }) => <a key={href} href={href}>{label}</a>)}
+            <button type="button" aria-haspopup="dialog" onClick={() => setHonorsOpen(true)}>荣誉殿堂</button>
           </nav>
           <div className="club-header-actions">
             <label className="club-season">
@@ -601,6 +534,7 @@ export default function PublicTeamPage() {
               menu={{
                 items: [
                   ...navigation.map(({ href, label }) => ({ key: href, label: <a href={href}>{label}</a> })),
+                  { key: "honors", label: "荣誉殿堂", icon: <Trophy size={16} />, onClick: () => setHonorsOpen(true) },
                   { type: "divider" },
                   { key: "admin", label: "后台", icon: <Shield size={16} />, onClick: () => setLoginOpen(true) }
                 ],
@@ -705,7 +639,7 @@ export default function PublicTeamPage() {
                 <div className="public-roster-grid">
                   {visiblePlayerCards.map(({ player, stats: playerStats }) => (
                     <button className="public-player-card" key={player.id} type="button" onClick={() => openPlayer(player.id)}>
-                      <PlayerAvatar player={player} className="public-avatar" showJersey />
+                      <PublicPlayerAvatar player={player} className="public-avatar" showJersey />
                       <strong>{player.name}</strong>
                       <span>{player.position ?? "球员"}</span>
                       <div className="public-player-metrics">
@@ -742,7 +676,7 @@ export default function PublicTeamPage() {
         onClose={closePlayer}
         title={selectedPlayer ? (
           <div className="public-drawer-title">
-            <PlayerAvatar player={selectedPlayer} className="public-mini-avatar" />
+            <PublicPlayerAvatar player={selectedPlayer} className="public-mini-avatar" />
             <div><strong>{selectedPlayer.name}</strong><span>{currentSeason?.name}</span></div>
           </div>
         ) : null}
@@ -803,6 +737,7 @@ export default function PublicTeamPage() {
       </Drawer>
 
       <RankingRulesModal open={rulesOpen} initialScope={rankingScope} initialKey={activeRanking.key} onClose={() => setRulesOpen(false)} />
+      <SeasonHonors open={honorsOpen} onClose={() => setHonorsOpen(false)} />
       <Modal title="管理员登录" open={loginOpen} footer={null} onCancel={() => setLoginOpen(false)} destroyOnClose>
         <Form<LoginValues> layout="vertical" onFinish={login}>
           <Form.Item name="username" label="管理员账号" rules={[{ required: true, message: "请输入管理员账号" }]}><Input autoComplete="username" /></Form.Item>
