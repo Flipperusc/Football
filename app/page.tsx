@@ -10,6 +10,7 @@ import {
   LockKeyhole, Medal, Menu, RefreshCw, Search, Shield, Shirt, Target, TrendingUp, Trophy, UsersRound
 } from "lucide-react";
 import { RankingRulesModal } from "@/components/RankingRulesModal";
+import { PublicRankingTabs } from "@/components/PublicRankingTabs";
 import type { Player, PlayerStats, Season, TeamPhoto, TeamSetting } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
@@ -355,6 +356,7 @@ export default function PublicTeamPage() {
   const { message } = App.useApp();
   const [overview, setOverview] = useState<PublicOverview>();
   const seasonId = overview?.selectedSeasonId;
+  const [pendingSeasonId, setPendingSeasonId] = useState<string>();
   const [failedSeasonId, setFailedSeasonId] = useState<string>();
   const loadVersion = useRef(0);
   const [rankingScope, setRankingScope] = useState<RankingScope>("all");
@@ -376,6 +378,7 @@ export default function PublicTeamPage() {
     const version = ++loadVersion.current;
     const params = new URLSearchParams(window.location.search);
     const querySeasonId = nextSeasonId ?? (initial ? params.get("season") ?? undefined : seasonId);
+    setPendingSeasonId(querySeasonId);
     setLoading(true);
     setLoadError(undefined);
     try {
@@ -388,14 +391,18 @@ export default function PublicTeamPage() {
         const playerId = params.get("player");
         if (playerId) setSelectedPlayer(data.players.find((player) => player.id === playerId));
       } else {
-        syncUrl(data.selectedSeasonId, selectedPlayer?.id);
+        const openPlayerId = new URLSearchParams(window.location.search).get("player");
+        syncUrl(data.selectedSeasonId, openPlayerId ?? undefined);
       }
     } catch (error) {
       if (version !== loadVersion.current) return;
       setFailedSeasonId(querySeasonId);
       setLoadError(error instanceof Error ? error.message : "加载球队数据失败");
     } finally {
-      if (version === loadVersion.current) setLoading(false);
+      if (version === loadVersion.current) {
+        setPendingSeasonId(undefined);
+        setLoading(false);
+      }
     }
   }
 
@@ -609,13 +616,18 @@ export default function PublicTeamPage() {
             <label className="club-season">
               <CalendarDays size={17} aria-hidden="true" />
               <select
-                value={seasonId ?? ""}
+                value={pendingSeasonId ?? seasonId ?? ""}
                 onChange={(event) => void load(event.target.value)}
                 aria-label="选择赛季"
-                disabled={loading || !seasons.length}
+                disabled={!seasons.length}
+                aria-busy={loading}
               >
                 {!seasons.length ? <option value="">选择赛季</option> : null}
-                {seasons.map((season) => <option key={season.id} value={season.id}>{season.name}</option>)}
+                {seasons.map((season) => (
+                  <option key={season.id} value={season.id}>
+                    {season.id === pendingSeasonId && season.id !== seasonId ? "切换中…" : season.name}
+                  </option>
+                ))}
               </select>
               <ChevronDown size={16} aria-hidden="true" />
             </label>
@@ -681,35 +693,9 @@ export default function PublicTeamPage() {
                     <CircleHelp size={16} />规则
                   </button>
                 </div>
-                <div className="public-ranking-tabs" role="tablist" aria-label="选择榜单" key={rankingScope}>
-                  {rankingDefinitions.map((definition, index) => (
-                    <button
-                      key={definition.key}
-                      id={"tab-" + definition.key}
-                      type="button"
-                      role="tab"
-                      title={definition.description}
-                      aria-controls="ranking-panel"
-                      aria-selected={definition.key === activeRanking.key}
-                      tabIndex={definition.key === activeRanking.key ? 0 : -1}
-                      onClick={() => selectRanking(definition.key)}
-                      onKeyDown={(event) => {
-                        const count = rankingDefinitions.length;
-                        const next = {
-                          ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1
-                        }[event.key];
-                        if (next === undefined) return;
-                        event.preventDefault();
-                        const key = rankingDefinitions[next].key;
-                        selectRanking(key);
-                        document.getElementById("tab-" + key)?.focus();
-                      }}
-                    >
-                      {definition.icon}<span>{definition.title}</span>
-                    </button>
-                  ))}
-                </div>
-                <div role="tabpanel" id="ranking-panel" aria-labelledby={"tab-" + activeRanking.key}>
+                <PublicRankingTabs scope={rankingScope} options={rankingDefinitions}
+                  selected={activeRanking.key} onSelect={selectRanking} />
+                <div role="tabpanel" id="ranking-panel" aria-label={activeRanking.title}>
                   {!currentSeason ? <Empty description="还没有可展示的赛季数据" /> : (
                     <RankingBoard
                       definition={activeRanking}
