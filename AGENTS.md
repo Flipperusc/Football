@@ -10,8 +10,8 @@
 
 ## 技术栈
 
-- Next.js 14 App Router
-- React 18
+- Next.js 16 App Router
+- React 19
 - TypeScript
 - Ant Design 5
 - lucide-react
@@ -78,7 +78,7 @@ Windows 本地快速启动入口是 `start.bat`，实际逻辑在 `scripts/start
 - `lib/stats/ranking-eligibility.ts`：场均榜单出勤门槛与范围映射。
 - `lib/validations.ts`：API 请求 Zod 校验。
 - `lib/admin-auth.ts`：后台登录 Cookie 名、账号密码和 session token。
-- `middleware.ts`：后台及管理页面的登录态拦截。
+- `proxy.ts`：后台及管理页面的登录态拦截。
 - `prisma/schema.prisma`：数据库模型。
 - `tests/`：Vitest 测试。
 
@@ -93,7 +93,7 @@ PowerShell 读取含方括号的动态路由文件时，用 `-LiteralPath`，例
 3. 登录接口校验 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`。
 4. 校验成功后设置 `football_admin_session` 这个 httpOnly Cookie。
 5. 前端执行 `router.push("/admin")`。
-6. `middleware.ts` 读取 Cookie，和 `getAdminSessionToken()` 对比；匹配才放行后台页面。
+6. `proxy.ts` 读取 Cookie，和 `getAdminSessionToken()` 对比；匹配才放行后台页面。
 
 生产环境中登录 Cookie 设置了 `secure: process.env.NODE_ENV === "production"`。因此线上必须用 HTTPS 访问，否则浏览器会拒绝保存 Secure Cookie，表现为“提示登录成功，但无法跳转后台或跳转后又回到首页”。
 

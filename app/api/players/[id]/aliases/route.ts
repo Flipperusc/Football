@@ -8,7 +8,8 @@ import {
 } from "@/lib/server/player-identities";
 import { aliasCreateSchema } from "@/lib/validations";
 
-export async function POST(request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
+  const params = await routeParams;
   try {
     const body = aliasCreateSchema.parse(await request.json());
     const owner = await prisma.player.findUnique({

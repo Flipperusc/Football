@@ -15,7 +15,7 @@ const allowedTypes = new Map([
 ]);
 
 export async function POST(request: Request) {
-  if (!hasAdminSession()) return adminRequiredResponse();
+  if (!(await hasAdminSession())) return adminRequiredResponse();
 
   const formData = await request.formData();
   const file = formData.get("file");

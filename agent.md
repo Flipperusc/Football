@@ -8,7 +8,7 @@
 
 技术栈：
 
-- Next.js 14 App Router + React 18 + TypeScript strict mode
+- Next.js 16 App Router + React 19 + TypeScript strict mode
 - Ant Design 5 + lucide-react
 - PostgreSQL + Prisma 5
 - Zod 校验

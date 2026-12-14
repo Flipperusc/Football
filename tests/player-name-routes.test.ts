@@ -105,7 +105,7 @@ describe("player name route conflicts", () => {
   it("rejects renaming a player to one of their own aliases", async () => {
     const response = await renamePlayer(
       jsonRequest("http://localhost/api/players/player-a", "PATCH", { name: "老张" }),
-      { params: { id: "player-a" } }
+      { params: Promise.resolve({ id: "player-a" }) }
     );
 
     expect(response.status).toBe(409);
@@ -122,7 +122,7 @@ describe("player name route conflicts", () => {
         alias: "张三",
         aliasType: "MANUAL"
       }),
-      { params: { id: "player-b" } }
+      { params: Promise.resolve({ id: "player-b" }) }
     );
 
     expect(response.status).toBe(409);

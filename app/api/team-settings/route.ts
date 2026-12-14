@@ -7,7 +7,7 @@ import { teamSettingUpdateSchema } from "@/lib/validations";
 const TEAM_SETTING_ID = "default";
 
 export async function GET() {
-  if (!hasAdminSession()) return adminRequiredResponse();
+  if (!(await hasAdminSession())) return adminRequiredResponse();
 
   try {
     const settings = await prisma.teamSetting.findUnique({ where: { id: TEAM_SETTING_ID } });
@@ -18,7 +18,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  if (!hasAdminSession()) return adminRequiredResponse();
+  if (!(await hasAdminSession())) return adminRequiredResponse();
 
   try {
     const body = teamSettingUpdateSchema.parse(await request.json());
