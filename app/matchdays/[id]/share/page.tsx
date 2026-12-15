@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { App, Alert, Button, Empty, Spin } from "antd";
 import { Download, RefreshCw, Share2 } from "lucide-react";
 import { TeamKit } from "@/components/ClubIdentity";
+import { MatchPoster } from "@/components/MatchPoster";
+import type { MatchPosterSummary } from "@/lib/stats/match-poster";
 import { toPng } from "html-to-image";
 import { requestJson } from "@/lib/client-types";
 import type { StoredGoalAttribution } from "@/lib/match-events";
@@ -26,6 +28,7 @@ type ShareMatchDay = {
   internalFormat?: InternalFormat;
   parseStatus: "CONFIRMED";
   season?: { name: string };
+  poster?: MatchPosterSummary & { logoUrl: string | null };
   internalGames: {
     id: string;
     sectionNo: number;
@@ -138,8 +141,8 @@ export default function MatchDaySharePage() {
   );
   const leaderPoints = Math.max(...Array.from(resultPoints.values()), 0);
 
-  async function downloadImage() {
-    if (!reportReady || !matchDay || exporting) return;
+  const classicFilename = "灵眸GPU-赛后战报-" + matchDay?.date.slice(0, 10) + ".png";
+  const renderClassic = useCallback(async () => {
     setExporting(true);
     try {
       await document.fonts.ready;
@@ -153,7 +156,7 @@ export default function MatchDaySharePage() {
       const exportHeight = Math.ceil(
         Math.max(card.scrollHeight, card.getBoundingClientRect().height)
       );
-      const dataUrl = await toPng(card, {
+      const image = await toPng(card, {
         backgroundColor: "#ffffff",
         cacheBust: true,
         pixelRatio: 2,
@@ -167,15 +170,23 @@ export default function MatchDaySharePage() {
           overflow: "visible"
         }
       });
+      if (!image.startsWith("data:image/png")) throw new Error("战报生成失败");
+      return image;
+    } finally {
+      setExporting(false);
+    }
+  }, []);
+
+  async function downloadImage() {
+    if (!reportReady || !matchDay || exporting) return;
+    try {
       const link = document.createElement("a");
-      link.download = "灵眸GPU-赛后战报-" + matchDay.date.slice(0, 10) + ".png";
-      link.href = dataUrl;
+      link.download = classicFilename;
+      link.href = await renderClassic();
       link.click();
       message.success("高清战报图片已生成");
     } catch {
       message.error("生成图片失败，请稍后重试");
-    } finally {
-      setExporting(false);
     }
   }
 
@@ -204,9 +215,12 @@ export default function MatchDaySharePage() {
         <div className="report-actions">
           <Button icon={<RefreshCw size={16} />} onClick={load} loading={loading} disabled={exporting}>刷新</Button>
           <Button icon={<Share2 size={16} />} onClick={shareLink} disabled={!reportReady || loading}>分享链接</Button>
-          <Button type="primary" icon={<Download size={16} />} onClick={downloadImage} loading={exporting} disabled={!reportReady || loading}>
+          <Button icon={<Download size={16} />} onClick={downloadImage} loading={exporting} disabled={!reportReady || loading}
+            title="直接下载经典战报（横版高清详表）">
             下载高清图片
           </Button>
+          <MatchPoster report={matchDay} disabled={!reportReady || loading || exporting}
+            classic={{ render: renderClassic, filename: classicFilename }} />
         </div>
       </div>
 

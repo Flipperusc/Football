@@ -35,7 +35,7 @@ test("mobile gallery displays a local thumbnail and falls back to the original a
     for (const [i, name] of [jpg, gif].entries()) {
       const tile = page.locator(".public-gallery-item").filter({ hasText: captions[i] });
       await tile.scrollIntoViewIfNeeded();
-      const image = tile.getByRole("img", { name: captions[i] });
+      const image = tile.getByRole("button", { name: captions[i] }).locator("img");
       await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(i === 0 ? 640 : 1);
       const response = await page.request.get("/api/uploads", { params: { path: "team-photos/" + name, variant: "gallery" } });
       expect(response.ok()).toBeTruthy();

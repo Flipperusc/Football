@@ -22,6 +22,105 @@
 .report-actions .ant-btn { height: 38px; }
 .report-empty { padding: 80px 0; text-align: center; }
 .report-offscreen { position: fixed; top: 0; left: -10000px; pointer-events: none; }
+/* The export is a fixed 540 × 720 layout rendered at 2x, independent of the reading view. */
+.match-poster {
+  width: 540px;
+  min-height: 720px;
+  display: flex;
+  flex-direction: column;
+  color: #081f48;
+  background: #fff;
+  font: 500 18px/1.35 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.poster-hero {
+  position: relative;
+  padding: 20px 26px;
+  color: #fff;
+  background: linear-gradient(115deg, #0a306f 0%, #093b96 56%, #155eef 56% 65%, #0c47b1 65% 67%, #155eef 67%);
+  overflow: hidden;
+}
+.poster-hero::before {
+  content: "";
+  position: absolute;
+  right: -62px;
+  bottom: -75px;
+  width: 262px;
+  height: 262px;
+  border: 2px solid #ffffff38;
+  border-radius: 50%;
+}
+.poster-heading { display: flex; height: 34px; align-items: center; gap: 10px; position: relative; }
+.poster-heading img { object-fit: contain; }
+.poster-heading b { font-size: 23px; font-weight: 850; }
+.poster-heading span { color: #d0e3ff; font-weight: 600; }
+.poster-heading time { margin-left: auto; font-size: 20px; font-weight: 700; }
+.poster-competition { max-width: 72%; margin: 16px 0 3px; color: #dceaff; font-size: 17px; }
+.poster-winner { display: block; font-weight: 900; line-height: 1.15; font-size: 53px; }
+.poster-winner em { margin-left: 7px; font-style: normal; color: #c1f861; }
+.poster-shirt {
+  position: absolute;
+  bottom: 5px;
+  right: 38px;
+  transform: rotate(10deg);
+  color: white;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(4px 8px 6px #031c5359);
+}
+.poster-shirt svg { fill: #fff; stroke: #e7edfa; }
+.poster-shirt[data-team="RED"] svg { fill: #ee374b; stroke: #ffb2b7; }
+.poster-shirt[data-team="BLUE"] svg { fill: #1355e3; stroke: #a4d7ff; }
+.poster-shirt[data-team="GREEN"] svg { fill: #079e6a; stroke: #8afad1; }
+.poster-shirt[data-team="WHITE"] { color: #155eef; }
+.poster-shirt b { position: absolute; font: italic 900 19px Arial, sans-serif; }
+.poster-standings { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 14px 8px; color: white; background: #071f4d; }
+.poster-standings > div { display: grid; justify-items: center; gap: 2px; }
+.poster-standings > div + div { border-left: 1px solid #2e4775; }
+.poster-standings span { font-size: 16px; color: #c3d8ff; }
+.poster-standings .team-kit { font-size: 20px; }
+.poster-standings strong { font-size: 32px; line-height: 1.15; font-weight: 800; }
+.poster-standings small { margin-left: 4px; font-size: 16px; }
+.poster-scores { flex: 1 0 auto; display: flex; flex-direction: column; padding: 18px 24px 14px; }
+.poster-title { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 800; }
+.poster-title::before { content: ""; width: 6px; height: 19px; transform: skew(-18deg); background: #155eef; }
+.poster-title span { margin-left: auto; font-size: 16px; color: #536580; font-weight: 500; }
+.poster-score-grid { flex: 1 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; margin-top: 5px; }
+.poster-score-grid > div {
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: 52px 42px 1fr 42px;
+  align-items: center;
+  text-align: center;
+  border-bottom: 1px solid #dbe4f0;
+}
+.poster-score-grid span { color: #536580; font-size: 16px; text-align: left; }
+.poster-score-grid strong { font-size: 24px; font-weight: 800; }
+.poster-highlights { padding: 14px 24px 18px; background: #edf4ff; }
+.poster-highlight { display: grid; min-height: 40px; padding-block: 7px; align-items: start; grid-template-columns: 110px minmax(0,1fr) auto; gap: 10px; }
+.poster-highlight > span { display: flex; align-items: center; gap: 8px; color: #38547e; }
+.poster-highlight strong span { display: inline-block; max-width: 100%; }
+.poster-highlight svg, .poster-highlight b { color: #124abb; }
+.poster-highlight strong, .poster-highlight b { font-size: 19px; font-weight: 750; }
+.poster-dialog .ant-modal-content { padding: 18px 20px 14px; }
+.poster-dialog .poster-version { margin-bottom: 12px; padding: 3px; background: #edf3fc; }
+.poster-version .ant-segmented-item-label { padding-inline: 4px; line-height: 44px; font-weight: 600; }
+.poster-dialog .poster-version .ant-segmented-item-selected { color: #124abb; }
+.poster-loading, .poster-buttons { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.poster-loading { min-height: 220px; }
+.poster-preview {
+  overflow: auto;
+  max-height: max(160px, 100vh - 248px);
+  max-height: max(160px, 100dvh - 248px);
+  background: #f2f6fc;
+  overscroll-behavior: contain;
+}
+.poster-preview img { display: block; margin-inline: auto; max-width: 100%; max-height: inherit; height: auto; }
+.poster-preview.is-zoomed img { max-width: none; max-height: none; }
+.poster-buttons { padding-top: 14px; }
+.poster-buttons .ant-btn { min-height: 44px; }
+.poster-tip { text-align: center; font-size: 13px; color: #516484; margin: 10px 0 0; }
 .share-card {
   width: 960px;
   margin-inline: auto;
@@ -133,14 +232,17 @@
 @media (max-width: 1231px) {
   .public-share-page:has(.match-sections) .report-width { max-width: 760px; }
 }
+@media (max-width: 720px) {
+  .report-controls { flex-wrap: wrap; margin: 16px 0 12px; }
+  .report-actions { display: grid; width: 100%; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .report-actions .ant-btn { padding-inline: 6px; gap: 5px; height: 44px; }
+  .poster-dialog .ant-modal-content { padding-inline: 12px; }
+}
 @media (max-width: 620px) {
   .report-bar > div { height: 62px; }
   .report-bar .club-brand strong { font-size: 18px; }
   .report-bar .club-brand small { font-size: 9px; }
-  .report-controls { flex-wrap: wrap; margin: 16px 0 12px; }
   .report-controls h1 { font-size: 22px; }
-  .report-actions { display: grid; width: 100%; grid-template-columns: auto auto 1fr; gap: 6px; }
-  .report-actions .ant-btn { padding-inline: 10px; gap: 5px; height: 44px; }
 }
 @media (max-width: 379px) {
   .report-actions .ant-btn { padding-inline: 7px; font-size: 13px; }

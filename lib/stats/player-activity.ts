@@ -12,7 +12,43 @@ export type PlayerActivity = {
   description: string;
   changeLabel: string;
   kind: "GOAL" | "OWN_GOAL" | "ASSIST" | "POINT" | "MANUAL";
+  matchId?: string;
+  matchLabel?: string;
+  sectionNo?: number;
+  value?: number;
 };
+
+// Keep the complete event list for each match, including matches played on the same date.
+export function groupPlayerActivities(rows: PlayerActivity[]) {
+  const groups = new Map<string, PlayerActivity[]>();
+  for (const row of rows) {
+    const key = row.matchId ? "match-" + row.matchId : row.id;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return Array.from(groups, ([id, events]) => {
+    const first = events[0];
+    const totals = { GOAL: 0, ASSIST: 0, POINT: 0, OWN_GOAL: 0 };
+    for (const event of events) {
+      if (event.kind !== "MANUAL") totals[event.kind] += event.value ?? 0;
+    }
+    const summary = [
+      totals.GOAL && totals.GOAL + " 球",
+      totals.ASSIST && totals.ASSIST + " 助",
+      totals.POINT && totals.POINT + " 分",
+      totals.OWN_GOAL && "乌龙 " + totals.OWN_GOAL
+    ].filter(Boolean).join(" · ");
+    events.sort((a, b) => (a.sectionNo ?? Number.MAX_SAFE_INTEGER) - (b.sectionNo ?? Number.MAX_SAFE_INTEGER));
+    return {
+      id,
+      date: first.occurredAt,
+      label: first.matchLabel ?? (first.kind === "MANUAL" ? "人工调整" : "比赛记录"),
+      summary: summary || (events.length === 1 ? first.changeLabel : events.length + " 条记录"),
+      events
+    };
+  });
+}
 
 type MatchActivityInput = {
   id: string;
@@ -43,7 +79,7 @@ type AdjustmentActivityInput = {
   metric: StatAdjustmentMetric;
   operation: StatAdjustmentOperation;
   value: number;
-  reason: string;
+  reason?: string;
   createdAt: Date | string;
 };
 
@@ -71,6 +107,11 @@ function sectionText(sectionNo?: number) {
   return `第${sectionNumbers[sectionNo] ?? sectionNo}节`;
 }
 
+export function activityDetail(event: PlayerActivity) {
+  const prefix = monthDay(event.occurredAt) + (event.matchLabel ?? (event.kind === "MANUAL" ? "人工调整" : ""));
+  return event.description.startsWith(prefix) ? event.description.slice(prefix.length) : event.description;
+}
+
 function manualChangeLabel(metric: StatAdjustmentMetric, operation: StatAdjustmentOperation, value: number) {
   const label =
     metric === "INTERNAL_SEASON_POINTS"
@@ -96,20 +137,21 @@ export function buildPlayerActivities(
       : "队外赛";
     const sections = new Map(match.internalGames.map((game) => [game.id, game.sectionNo]));
     const matchOccurredAt = occurredAt(match.date);
+    const source = { matchId: match.id, matchLabel, occurredAt: matchOccurredAt };
 
     for (const event of match.goalEvents) {
-      const context = `${dateLabel}${matchLabel}${sectionText(
-        event.internalGameId ? sections.get(event.internalGameId) : undefined
-      )}`;
+      const sectionNo = event.internalGameId ? sections.get(event.internalGameId) : undefined;
+      const detail = { ...source, sectionNo, value: event.count };
+      const context = `${dateLabel}${matchLabel}${sectionText(sectionNo)}`;
       if (event.kind === "OWN_GOAL") {
-        if (event.scorerId) rows.push({ id: `own-goal-${event.id}`, playerId: event.scorerId, occurredAt: matchOccurredAt,
+        if (event.scorerId) rows.push({ id: `own-goal-${event.id}`, playerId: event.scorerId, ...detail,
           description: `${context}发生${event.count}次乌龙球`, changeLabel: "不计个人进球和助攻", kind: "OWN_GOAL" });
         continue;
       }
       if (event.scorerId) rows.push({
         id: `goal-${event.id}`,
         playerId: event.scorerId,
-        occurredAt: matchOccurredAt,
+        ...detail,
         description: `${context}进${event.count}球`,
         changeLabel: `进球数 ${signed(event.count)}`,
         kind: "GOAL"
@@ -118,7 +160,7 @@ export function buildPlayerActivities(
         rows.push({
           id: `assist-${event.id}`,
           playerId: event.assistPlayerId,
-          occurredAt: matchOccurredAt,
+        ...detail,
           description: `${context}完成${event.count}次助攻`,
           changeLabel: `助攻数 ${signed(event.count)}`,
           kind: "ASSIST"
@@ -131,7 +173,7 @@ export function buildPlayerActivities(
         rows.push({
           id: `point-base-${point.id}`,
           playerId: point.playerId,
-          occurredAt: matchOccurredAt,
+          ...source, value: point.basePoints,
           description: `${dateLabel}${matchLabel}球队排名积分`,
           changeLabel: `积分 ${signed(point.basePoints)}`,
           kind: "POINT"
@@ -141,7 +183,7 @@ export function buildPlayerActivities(
         rows.push({
           id: `point-bonus-${point.id}`,
           playerId: point.playerId,
-          occurredAt: matchOccurredAt,
+          ...source, value: point.bonusPoints,
           description: `${dateLabel}${matchLabel}${point.reason ?? "额外加分"}`,
           changeLabel: `积分 ${signed(point.bonusPoints)}`,
           kind: "POINT"
@@ -155,7 +197,8 @@ export function buildPlayerActivities(
       id: `manual-${adjustment.id}`,
       playerId: adjustment.playerId,
       occurredAt: occurredAt(adjustment.createdAt),
-      description: `${monthDay(adjustment.createdAt)}人工调整${statAdjustmentMetricLabels[adjustment.metric]}：${adjustment.reason}`,
+      description: `${monthDay(adjustment.createdAt)}人工调整${statAdjustmentMetricLabels[adjustment.metric]}` +
+        (adjustment.reason ? "：" + adjustment.reason : ""),
       changeLabel: manualChangeLabel(adjustment.metric, adjustment.operation, adjustment.value),
       kind: "MANUAL"
     });

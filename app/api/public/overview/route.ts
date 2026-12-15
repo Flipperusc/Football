@@ -16,6 +16,7 @@ export async function GET(request: Request) {
           id: true,
           name: true,
           jerseyNumber: true,
+          jerseyName: true,
           position: true,
           avatarUrl: true,
           status: true
@@ -45,7 +46,6 @@ export async function GET(request: Request) {
               metric: true,
               operation: true,
               value: true,
-              reason: true,
               createdAt: true
             },
             orderBy: { createdAt: "desc" }

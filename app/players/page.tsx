@@ -7,6 +7,7 @@ import {
   App,
   AutoComplete,
   Button,
+  Checkbox,
   Form,
   Input,
   InputNumber,
@@ -35,11 +36,34 @@ import {
 type PlayerFormValues = {
   name: string;
   jerseyNumber?: number;
+  jerseyName?: string;
+  omitJerseyName?: boolean;
   position?: string;
   avatarUrl?: string;
   status?: "ACTIVE" | "INACTIVE";
   aliasesText?: string;
 };
+
+function JerseyNameFields() {
+  const omit = Form.useWatch("omitJerseyName");
+  return (
+    <div className="form-grid" style={{ alignItems: "end" }}>
+      <Form.Item name="jerseyName" label="球衣印名">
+        <Input disabled={omit} maxLength={32} placeholder="留空沿用球员姓名" />
+      </Form.Item>
+      <Form.Item name="omitJerseyName" valuePropName="checked">
+        <Checkbox>背面只印号码</Checkbox>
+      </Form.Item>
+    </div>
+  );
+}
+
+function jerseyFields(values: PlayerFormValues) {
+  return {
+    jerseyNumber: values.jerseyNumber ?? null,
+    jerseyName: values.omitJerseyName ? "" : values.jerseyName?.trim() || null
+  };
+}
 
 const positionOptions = [
   { value: "前锋" },
@@ -219,7 +243,7 @@ export default function PlayersPage() {
         method: "POST",
         body: JSON.stringify({
           name: values.name,
-          jerseyNumber: values.jerseyNumber ?? null,
+          ...jerseyFields(values),
           position: values.position ?? null,
           avatarUrl: normalizeImageUrl(values.avatarUrl) || null,
           status: values.status ?? "ACTIVE",
@@ -246,7 +270,7 @@ export default function PlayersPage() {
         method: "PATCH",
         body: JSON.stringify({
           name: values.name,
-          jerseyNumber: values.jerseyNumber ?? null,
+          ...jerseyFields(values),
           position: values.position ?? null,
           avatarUrl: normalizeImageUrl(values.avatarUrl) || null,
           status: values.status ?? "ACTIVE"
@@ -349,7 +373,13 @@ export default function PlayersPage() {
       width: 154,
       render: (_, player) => (
         <Link href={`/players/${player.id}`} className="player-cell">
-          <PlayerAvatar player={player} /><span>{player.name}</span>
+          <PlayerAvatar player={player} />
+          <span>
+            {player.name}
+            {player.jerseyName != null && player.jerseyName !== player.name && (
+              <small style={{ display: "block" }} className="muted">{player.jerseyName || "仅号码"}</small>
+            )}
+          </span>
         </Link>
       )
     },
@@ -427,6 +457,8 @@ export default function PlayersPage() {
               editForm.setFieldsValue({
                 name: player.name,
                 jerseyNumber: player.jerseyNumber ?? undefined,
+                jerseyName: player.jerseyName || undefined,
+                omitJerseyName: player.jerseyName === "",
                 position: player.position ?? undefined,
                 avatarUrl: player.avatarUrl ?? undefined,
                 status: player.status
@@ -485,8 +517,8 @@ export default function PlayersPage() {
             allowClear
             value={playerSearch}
             onChange={(event) => setPlayerSearch(event.target.value)}
-            placeholder="搜索球员姓名或别名"
-            aria-label="搜索球员姓名或别名"
+            placeholder="搜索姓名、别名、印名或号码"
+            aria-label="搜索球员姓名或别名、印名或号码"
             style={{ width: "min(420px, 100%)" }}
           />
           <span className="muted">
@@ -532,6 +564,7 @@ export default function PlayersPage() {
               />
             </Form.Item>
           </div>
+          <JerseyNameFields />
           <Form.Item name="avatarUrl" label="头像">
             <AvatarUpload />
           </Form.Item>
@@ -557,6 +590,7 @@ export default function PlayersPage() {
           <Form.Item name="jerseyNumber" label="号码">
             <InputNumber min={1} style={{ width: "100%" }} />
           </Form.Item>
+          <JerseyNameFields />
           <Form.Item name="position" label="位置">
             <AutoComplete options={positionOptions} placeholder="选择或输入位置" />
           </Form.Item>

@@ -263,7 +263,18 @@ export function rankPlayers(stats: PlayerSeasonStats[], key: keyof PlayerSeasonS
   });
 }
 
-export function rankGoalkeepers(stats: PlayerSeasonStats[]) {
+/** Public tables use total attendance before name for equal scores. */
+export function rankPublicPlayers<T extends PlayerSeasonStats>(stats: T[], score: (player: T) => number) {
+  return stats
+    .filter((player) => score(player) > 0)
+    .sort((a, b) =>
+      score(b) - score(a) ||
+      b.totalAppearances - a.totalAppearances ||
+      a.name.localeCompare(b.name, "zh-CN")
+    );
+}
+
+export function rankGoalkeepers<T extends PlayerSeasonStats>(stats: T[]) {
   return stats
     .filter((row) => row.position?.trim() === "门将")
     .sort(

@@ -69,6 +69,18 @@ describe("player name route conflicts", () => {
     });
   });
 
+  it.each(["K.Fox", "", null])("updates jersey lettering independently of roster names and aliases (%j)", async (jerseyName) => {
+    const response = await renamePlayer(
+      jsonRequest("http://localhost/api/players/player-a", "PATCH", { jerseyName, jerseyNumber: 17 }),
+      { params: Promise.resolve({ id: "player-a" }) }
+    );
+    expect(response.status).toBe(200);
+    expect(prismaMock.player.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "player-a" }, data: { jerseyName, jerseyNumber: 17 }
+    }));
+    expect(prismaMock.playerAlias.create).not.toHaveBeenCalled();
+  });
+
   it("rejects a new player whose name is an existing alias", async () => {
     const response = await createPlayer(
       jsonRequest("http://localhost/api/players", "POST", {

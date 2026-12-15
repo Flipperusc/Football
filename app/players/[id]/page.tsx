@@ -140,6 +140,7 @@ export default function PlayerDetailPage() {
             {player && (
               <Space wrap>
                 <span>{player.jerseyNumber ? player.jerseyNumber + " 号" : "未设号码"}</span>
+                {player.jerseyName != null && <span>{player.jerseyName ? "球衣印名　" + player.jerseyName : "背面只印号码"}</span>}
                 <span>{player.position || "未设位置"}</span>
                 <Tag color={player.status === "ACTIVE" ? "green" : "default"}>{player.status === "ACTIVE" ? "活跃" : "停用"}</Tag>
                 <span className="muted">别名　{player.aliases?.map((a) => a.alias).join("、") || "—"}</span>
