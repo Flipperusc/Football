@@ -19,6 +19,7 @@ import { SeasonHonors } from "@/components/SeasonHonors";
 import type { Player, PlayerStats, Season, TeamPhoto, TeamSetting } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
+import { matchesPlayerNameOrJersey } from "@/lib/player-search";
 import { getRankingRule } from "@/lib/ranking-rules";
 import { rankGoalkeepers, rankPublicPlayers } from "@/lib/stats/calculate";
 import type { PlayerActivity } from "@/lib/stats/player-activity";
@@ -109,8 +110,7 @@ function ClubMark({ logoUrl }: { logoUrl: string }) {
 
 
 function matchesPlayer(player: Player, keyword: string) {
-  return [player.name, player.position, player.jerseyNumber]
-    .some((value) => value != null && String(value).toLocaleLowerCase("zh-CN").includes(keyword));
+  return matchesPlayerNameOrJersey(player, keyword) || player.position?.toLocaleLowerCase("zh-CN").includes(keyword);
 }
 
 function PlayerLookup({ players, onOpenPlayer }: {
@@ -144,12 +144,12 @@ function PlayerLookup({ players, onOpenPlayer }: {
       }}
       filterOption={false}
       virtual={false}
-      notFoundContent={keyword ? "没有匹配的球员，试试其他姓名、号码或位置" : null}
+      notFoundContent={keyword ? "没有匹配的球员，试试其他姓名、印名、号码或位置" : null}
     >
       <Input
         aria-label="查找球员"
         prefix={<Search size={19} />}
-        placeholder="搜索球员姓名、号码或位置"
+        placeholder="搜索姓名、印名、号码或位置"
         allowClear
         autoComplete="off"
       />
@@ -627,7 +627,7 @@ export default function PublicTeamPage() {
                 <span className="public-section-count">{filteredPlayerCards.length} 名球员</span>
               </div>
               <div className="public-roster-toolbar">
-                <Input prefix={<Search size={16} />} allowClear value={playerSearch} onChange={(event) => setPlayerSearch(event.target.value)} placeholder="搜索球员、号码或位置" aria-label="搜索球员" />
+                <Input prefix={<Search size={16} />} allowClear value={playerSearch} onChange={(event) => setPlayerSearch(event.target.value)} placeholder="搜索姓名、印名、号码或位置" aria-label="搜索球员" />
                 <Select
                   value={positionFilter}
                   onChange={setPositionFilter}

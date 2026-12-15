@@ -84,6 +84,8 @@ model Player {
   id                  String                @id @default(cuid())
   name                String                @unique
   jerseyNumber        Int?
+  /// null follows the roster name, an empty string explicitly omits the printed name.
+  jerseyName          String?
   position            String?
   avatarUrl           String?
   status              PlayerStatus          @default(ACTIVE)

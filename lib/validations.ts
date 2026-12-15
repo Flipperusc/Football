@@ -22,6 +22,7 @@ export const statAdjustmentOperationSchema = z.enum(["SET", "ADJUST"]);
 export const playerCreateSchema = z.object({
   name: z.string().trim().min(1),
   jerseyNumber: z.number().int().positive().optional().nullable(),
+  jerseyName: z.string().trim().max(32, "球衣印名最多 32 个字符").nullish(),
   position: z.string().trim().optional().nullable(),
   avatarUrl: z.string().trim().max(2000).optional().nullable(),
   status: playerStatusSchema.default("ACTIVE"),

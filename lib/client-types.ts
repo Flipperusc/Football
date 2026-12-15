@@ -2,6 +2,7 @@ export type Player = {
   id: string;
   name: string;
   jerseyNumber?: number | null;
+  jerseyName?: string | null;
   position?: string | null;
   avatarUrl?: string | null;
   status: "ACTIVE" | "INACTIVE";

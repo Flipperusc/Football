@@ -72,6 +72,34 @@ test("player spotlight shows the right kit, scope and expandable match events", 
   expect(await drawer.evaluate(node => node.scrollWidth === node.clientWidth)).toBe(true);
 });
 
+test("one shared number can have both a custom shirt name and a number-only shirt", async ({ page }) => {
+  const source = overview("0");
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: {
+    ...source,
+    players: players.map((p, index) => index < 2
+      ? { ...p, jerseyNumber: 17, jerseyName: index ? "" : "K.Fox" } : p)
+  }}));
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/");
+  const lookup = page.getByLabel("查找球员", { exact: true });
+  const results = page.locator(".club-lookup-item");
+  const drawer = page.getByRole("dialog");
+  await lookup.fill("k.fox");
+  await expect(results).toHaveCount(1);
+  await results.click();
+  await expect(drawer.locator("h2")).toHaveText("队员1");
+  await expect(drawer.locator(".jersey-name")).toHaveText("K.Fox");
+  await expect(drawer.locator(".jersey-back b")).toHaveText("17");
+  await drawer.locator(".ant-drawer-close").click();
+  await expect(drawer).toBeHidden();
+  await lookup.fill("#17");
+  await expect(results).toHaveCount(2);
+  await results.filter({ hasText: "队员2" }).click();
+  await expect(drawer.locator("h2")).toHaveText("队员2");
+  await expect(drawer.locator(".jersey-back b")).toHaveText("17");
+  await expect(drawer.locator(".jersey-name")).toHaveCount(0);
+});
+
 test("public ranking controls fit phone widths and expose all 15 rankings", async ({ page }, info) => {
   await page.route("**/api/public/overview*", (route) => route.fulfill({ json: overview("0") }));
   const tabs = page.locator(".public-ranking-tabs");

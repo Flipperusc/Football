@@ -105,6 +105,7 @@
   line-height: 1;
   text-align: center;
 }
+.jersey-name { font-family: Arial, "Microsoft YaHei", sans-serif; white-space: pre; }
 .jersey-back b {
   top: 44%;
   font-family: Impact, "Arial Black", sans-serif;

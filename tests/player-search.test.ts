@@ -16,6 +16,17 @@ describe("filterPlayersByName", () => {
     expect(filterPlayersByName(players, "老张").map((player) => player.id)).toEqual(["p1"]);
   });
 
+  it("finds mixed-case shirt lettering and keeps players with the same number distinct", () => {
+    const roster = [
+      { ...players[0], jerseyNumber: 17, jerseyName: "A.Coach" },
+      { ...players[1], jerseyNumber: 17, jerseyName: "" },
+      players[2]
+    ];
+    expect(filterPlayersByName(roster, " a.coach ")).toEqual([roster[0]]);
+    expect(filterPlayersByName(roster, "#17")).toEqual(roster.slice(0, 2));
+    expect(filterPlayersByName(roster, "17")).toEqual(roster.slice(0, 2));
+  });
+
   it("ignores surrounding whitespace and English case", () => {
     expect(filterPlayersByName(players, "  bOb  ").map((player) => player.id)).toEqual(["p2"]);
   });

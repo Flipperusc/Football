@@ -74,8 +74,11 @@ function RecentActivities({ activities }: { activities: PlayerActivity[] }) {
 
 function PlayerJersey({ player }: { player: Player }) {
   const [back, setBack] = useState(player.jerseyNumber != null);
-  const name = player.name.trim();
-  const number = String(player.jerseyNumber ?? Array.from(name)[0] ?? "G");
+  // An explicitly blank print name means number only. Legacy profiles follow the roster.
+  const name = (player.jerseyName ?? player.name).trim();
+  const number = String(player.jerseyNumber ?? Array.from(player.name.trim())[0] ?? "G");
+  const printWidth = Array.from(name).reduce((width, char) =>
+    width + (/[MW]/.test(char) ? 1 : /[a-zA-Z0-9]/.test(char) ? 0.72 : 1), 0);
   const action = back ? "查看球衣正面" : "查看球衣背面";
   return (
     <button type="button" className="profile-kit" aria-label={action} title={action}
@@ -84,7 +87,7 @@ function PlayerJersey({ player }: { player: Player }) {
         <img src="/team-jersey-front.webp" width="480" height="551" alt="" />
         <span className="jersey-back">
           <img src="/team-jersey-back.webp" width="480" height="551" alt="" />
-          <span className="jersey-name" style={{ fontSize: Math.min(9, 48 / Array.from(name).length) + "cqi" }}>{name}</span>
+          {name && <span className="jersey-name" style={{ fontSize: Math.min(9, 48 / printWidth) + "cqi" }}>{name}</span>}
           <b style={{ fontSize: Math.min(35, 82 / number.length) + "cqi" }}>{number}</b>
         </span>
       </span>
