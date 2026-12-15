@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, RefreshCw } from "lucide-react";
 import type { Player, PlayerStats } from "@/lib/client-types";
 import { activityDetail, groupPlayerActivities, type PlayerActivity } from "@/lib/stats/player-activity";
 import { PublicPlayerAvatar } from "./PublicPlayerAvatar";
@@ -72,13 +72,33 @@ function RecentActivities({ activities }: { activities: PlayerActivity[] }) {
   );
 }
 
+function PlayerJersey({ player }: { player: Player }) {
+  const [back, setBack] = useState(player.jerseyNumber != null);
+  const name = player.name.trim();
+  const number = String(player.jerseyNumber ?? Array.from(name)[0] ?? "G");
+  const action = back ? "查看球衣正面" : "查看球衣背面";
+  return (
+    <button type="button" className="profile-kit" aria-label={action} title={action}
+      onClick={() => setBack(!back)}>
+      <span className="jersey-turn" data-back={back} aria-hidden="true">
+        <img src="/team-jersey-front.webp" width="480" height="551" alt="" />
+        <span className="jersey-back">
+          <img src="/team-jersey-back.webp" width="480" height="551" alt="" />
+          <span className="jersey-name" style={{ fontSize: Math.min(9, 48 / Array.from(name).length) + "cqi" }}>{name}</span>
+          <b style={{ fontSize: Math.min(35, 82 / number.length) + "cqi" }}>{number}</b>
+        </span>
+      </span>
+      <RefreshCw size={22} aria-hidden="true" />
+    </button>
+  );
+}
+
 export function PublicPlayerProfile({ player, stats, activities }: {
   player: Player;
   stats?: PlayerStats;
   activities: PlayerActivity[];
 }) {
   const active = player.status === "ACTIVE";
-  const shirt = String(player.jerseyNumber ?? Array.from(player.name.trim())[0] ?? "G");
   return (
     <article className="public-player-profile">
       <div className="profile-cover">
@@ -91,12 +111,7 @@ export function PublicPlayerProfile({ player, stats, activities }: {
           <span>{player.position || "未设置位置"}</span>
           <span className={active ? "is-active" : undefined}>{active ? "活跃" : "停用"}</span>
         </div>
-        <div className="profile-kit" aria-hidden="true">
-          <div>
-            <i /><i /><span>GPU</span>
-            <b style={{ fontSize: player.jerseyNumber == null ? "32cqi" : Math.min(41, 104 / shirt.length) + "cqi" }}>{shirt}</b>
-          </div>
-        </div>
+        <PlayerJersey player={player} />
       </div>
       <div className="profile-totals">
         <Metric name="总进球" value={stats?.totalGoals} />

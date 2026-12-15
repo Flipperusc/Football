@@ -43,6 +43,14 @@ test("player spotlight shows the right kit, scope and expandable match events", 
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/?season=0&player=0");
     await expect(drawer.locator(".profile-kit b")).toHaveText("27");
+    await expect(drawer.locator(".jersey-name")).toHaveText("队员1");
+    const jersey = drawer.getByRole("button", { name: "查看球衣正面" });
+    await jersey.click();
+    await expect(drawer.locator(".jersey-turn")).toHaveAttribute("data-back", "false");
+    await drawer.getByRole("button", { name: "查看球衣背面" }).click();
+    await expect(drawer.locator(".jersey-turn")).toHaveAttribute("data-back", "true");
+    await drawer.locator(".profile-kit img").evaluateAll(images =>
+      Promise.all(images.map(image => (image as HTMLImageElement).decode())));
     await expect(drawer.locator(".profile-photo img")).toBeVisible();
     await expect(drawer.locator(".profile-extra strong")).toHaveText(["14", "7.00", "0 次"]);
     await expect(drawer.locator("summary")).toContainText("2 球 · 1 助");
@@ -58,6 +66,7 @@ test("player spotlight shows the right kit, scope and expandable match events", 
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/?season=0&player=11");
   await expect(drawer.locator(".profile-kit b")).toHaveText("测");
+  await expect(drawer.getByRole("button", { name: "查看球衣背面" })).toBeVisible();
   await expect(drawer.getByText("本赛季暂无数据变动")).toBeVisible();
   await expect(drawer.getByText("赛季积分")).toBeVisible();
   expect(await drawer.evaluate(node => node.scrollWidth === node.clientWidth)).toBe(true);

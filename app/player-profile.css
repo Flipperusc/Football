@@ -62,36 +62,66 @@
 }
 .profile-identity span.is-active::before { background: #55d99a; }
 
-/* The shirt scales with its column, independently of the player's name. */
 .profile-kit {
-  width: min(100%, 174px);
   justify-self: center;
-  transform: rotate(8deg);
-  filter: drop-shadow(2px 9px 8px #0412398a);
-}
-.profile-kit > div {
   position: relative;
+  width: min(100%, 162px);
+  aspect-ratio: 480 / 551;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  perspective: 700px;
   container-type: inline-size;
-  aspect-ratio: 1.075;
+  color: #06101d;
+}
+.profile-kit:focus-visible { outline: 2px solid #c2fa64; border-radius: 12px; }
+.jersey-turn, .jersey-back, .profile-kit img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.jersey-turn {
+  transform-style: preserve-3d;
+  transform: rotateZ(6deg);
+  transition: transform .42s ease-in-out;
+}
+.jersey-turn[data-back="true"] { transform: rotateZ(6deg) rotateY(180deg); }
+.jersey-turn > img, .jersey-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.profile-kit img { filter: drop-shadow(2px 6px 5px #04123966); }
+.jersey-back { transform: rotateY(180deg); }
+.jersey-name, .jersey-back b {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: 17%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-weight: 900;
+  line-height: 1;
   text-align: center;
-  clip-path: polygon(35% 0,43% 3%,50% 4%,57% 3%,65% 0,87% 10%,100% 35%,82% 45%,77% 37%,78% 98%,50% 100%,22% 98%,23% 37%,18% 45%,0 35%,13% 10%);
-  background:
-    linear-gradient(101deg, transparent 10%, #001e613d 23%, transparent 31% 69%, #0120674d 79%, transparent 90%),
-    linear-gradient(149deg, transparent 28%, #ffffff1c 28% 37%, transparent 37% 39%, #fff2 39% 41%, transparent 41%),
-    linear-gradient(30deg, transparent 29%, #001e802f 29% 36%, transparent 36%),
-    linear-gradient(157deg, #6598ff, #2266f0 33%, #1046bf);
 }
-.profile-kit > div::before {
-  content: ""; position: absolute; width: 28%; height: 20%; top: -10%; left: 36%;
-  border-radius: 50%; background: #061c49; box-shadow: 0 1.8cqi white, 0 2.8cqi #c2fa64;
+.jersey-back b {
+  top: 44%;
+  font-family: Impact, "Arial Black", sans-serif;
+  transform: translateY(-50%) scale(.86, 1.18);
 }
-.profile-kit i {
-  position: absolute; left: -1%; top: 35%; width: 21%; height: 3%; background: white;
-  transform: rotate(29deg); box-shadow: 0 2cqi #c2fa64;
+.profile-kit svg {
+  position: absolute;
+  bottom: 0;
+  right: -4px;
+  color: white;
+  padding: 4px;
+  border-radius: 50%;
+  background: #041b4b99;
 }
-.profile-kit i + i { left: auto; right: -1%; transform: rotate(-29deg); }
-.profile-kit span, .profile-kit b { position: absolute; left: 0; width: 100%; font: 900 9cqi/1 Arial, sans-serif; top: 20%; }
-.profile-kit b { top: 33%; font-size: 41cqi; transform: scaleX(.8); text-shadow: 0 2px 1px #00145233; }
+@media (prefers-reduced-motion: reduce) {
+  .jersey-turn { transition: none; }
+}
 
 .profile-totals, .profile-metrics {
   display: grid;
