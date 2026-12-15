@@ -4,7 +4,9 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Segmented, Select, Skeleton, Tag } from "antd";
+import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Segmented, Select, Skeleton } from "antd";
+import { PublicPlayerProfile } from "@/components/PublicPlayerProfile";
+import "./player-profile.css";
 import {
   Activity, ArrowRight, CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake,
   LockKeyhole, Medal, Menu, RefreshCw, Search, Shield, Shirt, Target, TrendingUp, Trophy, UsersRound
@@ -492,7 +494,7 @@ export default function PublicTeamPage() {
 
   const selectedStats = selectedPlayer ? statsByPlayerId.get(selectedPlayer.id) : undefined;
   const selectedActivities = selectedPlayer
-    ? activities.filter((activity) => activity.playerId === selectedPlayer.id).slice(0, 12)
+    ? activities.filter((activity) => activity.playerId === selectedPlayer.id)
     : [];
   return (
     <main className="public-page" id="top">
@@ -671,69 +673,18 @@ export default function PublicTeamPage() {
       </div>
 
       <Drawer
+        rootClassName="player-drawer"
         width="min(520px, 100vw)"
         open={Boolean(selectedPlayer)}
         onClose={closePlayer}
-        title={selectedPlayer ? (
-          <div className="public-drawer-title">
-            <PublicPlayerAvatar player={selectedPlayer} className="public-mini-avatar" />
-            <div><strong>{selectedPlayer.name}</strong><span>{currentSeason?.name}</span></div>
-          </div>
-        ) : null}
+        title={<div className="player-drawer-title">
+          <ClubMark logoUrl={teamLogoUrl} />
+          <strong>{TEAM_NAME}</strong>
+          <span>{currentSeason?.name}</span>
+        </div>}
       >
-        {selectedPlayer ? (
-          <>
-            <div className="public-player-profile">
-              <Tag color={selectedPlayer.status === "ACTIVE" ? "blue" : "default"}>{selectedPlayer.status === "ACTIVE" ? "活跃" : "停用"}</Tag>
-              <span>{selectedPlayer.position ?? "未设置位置"}</span>
-              <span>{selectedPlayer.jerseyNumber ? "#" + selectedPlayer.jerseyNumber : "暂无号码"}</span>
-            </div>
-            <div className="public-player-hero-stats">
-              <div><span>总进球</span><strong>{selectedStats?.totalGoals ?? 0}</strong></div>
-              <div><span>总助攻</span><strong>{selectedStats?.totalAssists ?? 0}</strong></div>
-              <div><span>总出勤</span><strong>{selectedStats?.totalAppearances ?? 0}</strong></div>
-              <div><span>总场均进球</span><strong>{formatRate(selectedStats?.goalsPerAppearance)}</strong></div>
-            </div>
-            <h3 className="public-detail-title">队内赛</h3>
-            <div className="public-detail-grid">
-              <div><span>赛季积分</span><strong>{selectedStats?.internalSeasonPoints ?? 0}</strong></div>
-              <div><span>场均积分</span><strong>{formatRate(selectedStats?.pointsPerInternalAppearance)}</strong></div>
-              <div><span>进球</span><strong>{selectedStats?.internalGoals ?? 0}</strong></div>
-              <div><span>助攻</span><strong>{selectedStats?.internalAssists ?? 0}</strong></div>
-              <div><span>出勤</span><strong>{selectedStats?.internalAppearances ?? 0}</strong></div>
-              <div><span>最佳后卫</span><strong>{selectedStats?.bestDefenderAwards ?? 0}</strong></div>
-            </div>
-            <h3 className="public-detail-title">队外赛</h3>
-            <div className="public-detail-grid">
-              <div><span>进球</span><strong>{selectedStats?.externalGoals ?? 0}</strong></div>
-              <div><span>助攻</span><strong>{selectedStats?.externalAssists ?? 0}</strong></div>
-              <div><span>出勤</span><strong>{selectedStats?.externalAppearances ?? 0}</strong></div>
-            </div>
-            <h3 className="public-detail-title">最近数据变动</h3>
-            {selectedActivities.length > 0 ? (
-              <div className="public-adjustment-list">
-                {selectedActivities.map((activity) => (
-                  <div className="public-adjustment-item" key={activity.id}>
-                    <div className="public-adjustment-heading">
-                      <strong>{activity.description}</strong>
-                      <span
-                        className={
-                          "public-adjustment-value " +
-                          (activity.changeLabel.includes("-") ? "is-negative" : "is-positive")
-                        }
-                      >
-                        {activity.changeLabel}
-                      </span>
-                    </div>
-                    <time>{activity.kind === "MANUAL" ? "人工调整" : "比赛记录"}</time>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="public-adjustment-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本赛季暂无积分、进球或助攻变动" /></div>
-            )}
-          </>
-        ) : null}
+        {selectedPlayer && <PublicPlayerProfile key={selectedPlayer.id} player={selectedPlayer}
+          stats={selectedStats} activities={selectedActivities} />}
       </Drawer>
 
       <RankingRulesModal open={rulesOpen} initialScope={rankingScope} initialKey={activeRanking.key} onClose={() => setRulesOpen(false)} />

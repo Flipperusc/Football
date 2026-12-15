@@ -25,6 +25,44 @@ async function chooseScope(page: Page, label: string) {
   await page.locator(".club-ranking-controls").getByText(label, { exact: true }).click();
 }
 
+test("player spotlight shows the right kit, scope and expandable match events", async ({ page }, info) => {
+  const source = overview("0");
+  const entry = { playerId: "0", occurredAt: "2026-12-13T00:00:00Z", matchId: "m", matchLabel: "队内赛" };
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: {
+    ...source,
+    stats: source.stats.map(row => ({ ...row, pointsPerInternalAppearance: row.internalSeasonPoints / row.internalAppearances })),
+    players: players.map((p, i) => i === 0 ? { ...p, avatarUrl: "/icon.svg", jerseyNumber: 27 } :
+      { ...p, jerseyNumber: null }),
+    activities: [
+      { ...entry, id: "a", kind: "ASSIST", sectionNo: 3, value: 1, description: "12.13队内赛第三节完成1次助攻", changeLabel: "助攻数 +1" },
+      { ...entry, id: "b", kind: "GOAL", sectionNo: 1, value: 2, description: "12.13队内赛第一节进2球", changeLabel: "进球数 +2" }
+    ]
+  }}));
+  const drawer = page.getByRole("dialog");
+  for (const width of [320, 390, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/?season=0&player=0");
+    await expect(drawer.locator(".profile-kit b")).toHaveText("27");
+    await expect(drawer.locator(".profile-photo img")).toBeVisible();
+    await expect(drawer.locator(".profile-extra strong")).toHaveText(["14", "7.00", "0 次"]);
+    await expect(drawer.locator("summary")).toContainText("2 球 · 1 助");
+    await drawer.locator("summary").click();
+    await expect(drawer.locator("li span")).toHaveText(["第一节进2球", "第三节完成1次助攻"]);
+    await drawer.screenshot({ path: info.outputPath("profile-" + width + ".png"), animations: "disabled" });
+    await drawer.getByRole("button", { name: "队外赛" }).click();
+    await expect(drawer.locator(".profile-metrics strong")).toHaveText(["2", "1", "3"]);
+    await expect(drawer.getByText("赛季积分")).toHaveCount(0);
+    await expect(drawer.locator(".profile-totals strong")).toHaveText(["14", "15", "4", "3.50"]);
+    expect(await drawer.evaluate(node => node.scrollWidth === node.clientWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/?season=0&player=11");
+  await expect(drawer.locator(".profile-kit b")).toHaveText("测");
+  await expect(drawer.getByText("本赛季暂无数据变动")).toBeVisible();
+  await expect(drawer.getByText("赛季积分")).toBeVisible();
+  expect(await drawer.evaluate(node => node.scrollWidth === node.clientWidth)).toBe(true);
+});
+
 test("public ranking controls fit phone widths and expose all 15 rankings", async ({ page }, info) => {
   await page.route("**/api/public/overview*", (route) => route.fulfill({ json: overview("0") }));
   const tabs = page.locator(".public-ranking-tabs");

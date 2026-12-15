@@ -1,0 +1,111 @@
+"use client";
+
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import type { Player, PlayerStats } from "@/lib/client-types";
+import { activityDetail, groupPlayerActivities, type PlayerActivity } from "@/lib/stats/player-activity";
+import { PublicPlayerAvatar } from "./PublicPlayerAvatar";
+
+function Metric({ name, value }: { name: string; value?: number | string }) {
+  return <div><strong>{value ?? 0}</strong><span>{name}</span></div>;
+}
+
+function SeasonPerformance({ stats }: { stats?: PlayerStats }) {
+  const [internal, setInternal] = useState(true);
+  const appearances = stats?.externalAppearances ?? 0;
+  const externalRate = (total = 0) => (appearances ? total / appearances : 0).toFixed(2);
+  return (
+    <section>
+      <div className="profile-performance">
+        <h3>赛季表现</h3>
+        <div role="group" aria-label="赛事范围">
+          <button type="button" aria-pressed={internal} onClick={() => setInternal(true)}>队内赛</button>
+          <button type="button" aria-pressed={!internal} onClick={() => setInternal(false)}>队外赛</button>
+        </div>
+      </div>
+      <div aria-live="polite" aria-atomic="true">
+        <div className="profile-metrics">
+          <Metric name="出勤" value={internal ? stats?.internalAppearances : appearances} />
+          <Metric name="进球" value={internal ? stats?.internalGoals : stats?.externalGoals} />
+          <Metric name="助攻" value={internal ? stats?.internalAssists : stats?.externalAssists} />
+        </div>
+        <div className="profile-extra">
+          {internal ? <>
+            <Metric name="赛季积分" value={stats?.internalSeasonPoints} />
+            <Metric name="场均积分" value={(stats?.pointsPerInternalAppearance ?? 0).toFixed(2)} />
+            <Metric name="最佳后卫" value={(stats?.bestDefenderAwards ?? 0) + " 次"} />
+          </> : <>
+            <Metric name="场均进球" value={externalRate(stats?.externalGoals)} />
+            <Metric name="场均助攻" value={externalRate(stats?.externalAssists)} />
+          </>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function RecentActivities({ activities }: { activities: PlayerActivity[] }) {
+  const groups = groupPlayerActivities(activities).slice(0, 12);
+  return (
+    <section className="profile-activity">
+      <h3>最近动态</h3>
+      {!groups.length && <p>本赛季暂无数据变动</p>}
+      {groups.map(({ id, label, date, summary, events }) => (
+        <details key={id}>
+          <summary>
+            <time dateTime={date}>{date.slice(5, 10).replace("-", ".")}</time>
+            <b>{label}</b>
+            <strong>{summary}</strong>
+            <ChevronDown size={16} aria-hidden />
+          </summary>
+          <ul>
+            {events.map((event) => (
+              <li key={event.id}>
+                <span>{activityDetail(event)}</span>
+                <b>{event.changeLabel}</b>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </section>
+  );
+}
+
+export function PublicPlayerProfile({ player, stats, activities }: {
+  player: Player;
+  stats?: PlayerStats;
+  activities: PlayerActivity[];
+}) {
+  const active = player.status === "ACTIVE";
+  const shirt = String(player.jerseyNumber ?? Array.from(player.name.trim())[0] ?? "G");
+  return (
+    <article className="public-player-profile">
+      <div className="profile-cover">
+        <div className="profile-identity">
+          <div>
+            {player.avatarUrl && <PublicPlayerAvatar className="profile-photo" player={player} priority />}
+            {player.jerseyNumber != null && <b>#{player.jerseyNumber}</b>}
+          </div>
+          <h2>{player.name}</h2>
+          <span>{player.position || "未设置位置"}</span>
+          <span className={active ? "is-active" : undefined}>{active ? "活跃" : "停用"}</span>
+        </div>
+        <div className="profile-kit" aria-hidden="true">
+          <div>
+            <i /><i /><span>GPU</span>
+            <b style={{ fontSize: player.jerseyNumber == null ? "32cqi" : Math.min(41, 104 / shirt.length) + "cqi" }}>{shirt}</b>
+          </div>
+        </div>
+      </div>
+      <div className="profile-totals">
+        <Metric name="总进球" value={stats?.totalGoals} />
+        <Metric name="总助攻" value={stats?.totalAssists} />
+        <Metric name="总出勤" value={stats?.totalAppearances} />
+        <Metric name="场均进球" value={(stats?.goalsPerAppearance ?? 0).toFixed(2)} />
+      </div>
+      <SeasonPerformance stats={stats} />
+      <RecentActivities activities={activities} />
+    </article>
+  );
+}
