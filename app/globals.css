@@ -501,7 +501,7 @@ a {
 
 .club-lookup-item {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(45%);
   align-items: center;
   gap: 12px;
   min-height: 44px;
@@ -510,9 +510,17 @@ a {
   overflow-wrap: anywhere;
 }
 
+.club-lookup-item strong small {
+  display: block;
+  font-weight: 500;
+  font-size: 12px;
+  color: #516484;
+}
+
 .club-lookup-item > span:last-child {
   font-size: 13px;
   color: #50668b;
+  text-align: right;
 }
 
 .club-lookup-menu .ant-select-item-option-selected,
@@ -1390,8 +1398,9 @@ a {
   font-size: 16px;
 }
 
-.public-player-card > span:not(.public-avatar) {
+.public-player-card > span:not(.public-avatar, .public-player-metrics) {
   min-height: 18px;
+  overflow-wrap: anywhere;
   color: #536887;
   font-size: 12px;
 }
@@ -1422,7 +1431,11 @@ a {
   color: #234c80;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
+
+.public-roster-empty .ant-btn { min-height: 44px; }
+.public-roster-toolbar .ant-segmented { min-width: 116px; }
 
 .public-footer {
   width: min(1180px, 100%);
@@ -1713,6 +1726,7 @@ a {
   .public-section-count { margin: 0; font-size: 13px; }
   .public-roster-toolbar .ant-input-affix-wrapper,
   .public-roster-toolbar .ant-select { min-height: 44px; }
+  .public-roster-toolbar .ant-input { font-size: 16px; }
 }
 
 @media (max-width: 410px) {

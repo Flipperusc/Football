@@ -128,6 +128,42 @@ test("one shared number can have both a custom shirt name and a number-only shir
   await expect(drawer.locator(".jersey-name")).toHaveCount(0);
 });
 
+test("public search prioritizes numbers and lets teammates recover from empty filters", async ({ page }) => {
+  const source = overview("0");
+  const roster = [
+    { ...players[0], jerseyNumber: 17, position: " 门将 " },
+    { ...players[1], jerseyNumber: 7, jerseyName: "River.7" },
+    { ...players[2], jerseyNumber: 7, status: "INACTIVE" }
+  ];
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: { ...source, players: roster } }));
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/");
+  const lookup = page.getByLabel("查找球员", { exact: true });
+  await lookup.fill("７");
+  const results = page.locator(".club-lookup-item");
+  await expect(results).toHaveCount(3);
+  await expect(results.first()).toContainText("River.7");
+  await lookup.fill("＃７");
+  await expect(results).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  const search = page.getByLabel("搜索球员", { exact: true });
+  const cards = page.locator(".public-player-card");
+  await search.fill("7号");
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("队员2");
+  await search.fill("队员3");
+  await page.getByRole("button", { name: "显示停用球员" }).click();
+  await expect(cards).toContainText("停用");
+  await search.fill("不存在");
+  await page.getByRole("button", { name: "清空筛选" }).click();
+  await expect(search).toHaveValue("");
+  await expect(cards).toHaveCount(2);
+  await page.locator(".public-roster-toolbar .ant-select-selector").click();
+  await page.locator(".ant-select-item-option").filter({ hasText: "门将" }).click();
+  await expect(cards).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test("public ranking controls fit phone widths and expose all 15 rankings", async ({ page }, info) => {
   await page.route("**/api/public/overview*", (route) => route.fulfill({ json: overview("0") }));
   const tabs = page.locator(".public-ranking-tabs");
