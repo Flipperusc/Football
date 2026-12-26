@@ -69,10 +69,14 @@ test("a recent external fixture never hides an older report or links to a draft"
       Object.defineProperty(navigator, "share", { value: undefined });
       Object.defineProperty(navigator, "clipboard", { value: undefined });
     });
-    await page.goto("/?season=" + seasonId + "&ranking=internal-points#latest");
+    const homepage = "/?season=" + seasonId + "&ranking=internal-points";
+    await page.goto(homepage);
     const latest = page.locator("#latest");
+    const recent = page.getByRole("link", { name: /查看最近比赛/ });
+    await expect(recent).toHaveAttribute("href", "#latest");
+    await recent.click();
+    await expect(page).toHaveURL(homepage + "#latest");
     await expect(latest).toBeInViewport();
-    await expect(page.getByRole("link", { name: /查看最近比赛/ })).toHaveAttribute("href", "#latest");
     await expect(latest).toContainText("2 粒进球");
     await expect(latest).toContainText("1 人出勤");
     await expect(latest.getByRole("link")).toHaveCount(0);

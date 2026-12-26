@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { publicSelection, sharePublicLink } from "@/lib/public-share";
+import { linkedSeason, publicSelection, sharePublicLink } from "@/lib/public-share";
 
 const data = { title: "分享榜单", text: "秋季联赛", url: "https://club.example/?season=fall#rankings" };
 
 describe("public sharing", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("keeps valid seasons and falls back to the default for broken links", () => {
+    expect(linkedSeason(new URLSearchParams("season=+s1+"))).toBe("s1");
+    expect(linkedSeason(new URLSearchParams("season=+"))).toBeUndefined();
+    expect(linkedSeason(new URLSearchParams({ season: "a".repeat(128) }))).toHaveLength(128);
+    expect(linkedSeason(new URLSearchParams({ season: "a".repeat(129) }))).toBeUndefined();
+  });
 
   it("encodes the selected view without adding default or empty fields", () => {
     expect(publicSelection("秋&冬", "internal-goals", "a/b").toString())

@@ -1,5 +1,5 @@
 import type { InternalFormat, InternalTeamColor } from "./internal-match";
-import { publicSelection } from "./public-share";
+import { linkedSeason, publicSelection } from "./public-share";
 
 export type PublicMatchDaySummary = {
   id: string;
@@ -24,7 +24,7 @@ export function publicReportLinks(matches: PublicMatchDaySummary[], seasonId: st
 }
 
 export function reportHomeHref(params: Pick<URLSearchParams, "get">) {
-  const season = params.get("season");
+  const season = linkedSeason(params);
   if (!season) return "/";
   const query = new URLSearchParams({ season });
   const ranking = params.get("ranking");

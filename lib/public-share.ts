@@ -1,3 +1,10 @@
+export const PUBLIC_SEASON_ID_LIMIT = 128;
+
+export function linkedSeason(params: Pick<URLSearchParams, "get">) {
+  const season = params.get("season")?.trim();
+  return season && season.length <= PUBLIC_SEASON_ID_LIMIT ? season : undefined;
+}
+
 // Pass a fresh set of parameters for shared links so unrelated URL fields stay on this device.
 export function publicSelection(seasonId: string | undefined, ranking: string, playerId?: string, params = new URLSearchParams()) {
   if (seasonId) params.set("season", seasonId);

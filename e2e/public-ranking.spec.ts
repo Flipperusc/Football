@@ -300,6 +300,36 @@ test("public ranking controls fit phone widths and expose all 15 rankings", asyn
   await page.screenshot({ path: info.outputPath("desktop.png") });
 });
 
+test("going back to a plain homepage restores the default season and malformed links recover", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.route("**/api/public/overview*", route => {
+    const id = new URL(route.request().url()).searchParams.get("seasonId") || "0";
+    if (id.length > 128) return route.fulfill({ status: 400, json: { message: "赛季参数无效" } });
+    const data = overview(id);
+    data.stats[0].totalGoals = id === "2" ? 32 : 14;
+    return route.fulfill({ json: data });
+  });
+  await page.goto("/");
+  const select = page.getByLabel("选择赛季", { exact: true });
+  const leader = page.locator(".public-rank-value").first();
+  await expect(select).toHaveValue("0");
+  await page.getByRole("link", { name: "球员阵容" }).click();
+  await select.selectOption("2");
+  await expect(leader).toContainText("32");
+  await expect(page).toHaveURL(/season=2#players/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(select).toHaveValue("0");
+  await expect(leader).toContainText("14");
+  await page.goForward();
+  await expect(select).toHaveValue("2");
+  await expect(leader).toContainText("32");
+  await page.goto("/?season=" + "x".repeat(200) + "&ranking=all-assists");
+  await expect(page).toHaveURL(/\?season=0&ranking=all-assists$/);
+  await expect(page.getByRole("tabpanel", { name: "总助攻榜" })).toBeVisible();
+  await expect(select).toHaveValue("0");
+});
+
 test("player drawer and out-of-order season loads preserve the selected ranking", async ({ page }) => {
   let fail = true;
   let release!: () => void;
@@ -327,12 +357,15 @@ test("player drawer and out-of-order season loads preserve the selected ranking"
   await expect(eleventh).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(originalY);
   const select = page.getByLabel("选择赛季", { exact: true });
-  const slow = page.waitForResponse(/overview.*seasonId=1/);
+  const started = page.waitForRequest(/overview.*seasonId=1/);
   await select.selectOption("1");
+  const slow = await started;
+  const cancelled = page.waitForEvent("requestfailed", request => request === slow);
   await select.selectOption("2");
   await expect(page).toHaveURL(/season=2/);
   release();
-  await slow;
+  await cancelled;
+  expect(slow.failure()?.errorText).toContain("ABORTED");
   await expect(select).toHaveValue("2");
   await select.selectOption("0");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("暂时无法切换赛季");

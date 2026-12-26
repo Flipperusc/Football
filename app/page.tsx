@@ -28,7 +28,7 @@ import { buildPublicRanking, getPlayerRankLabels, resolvePublicRanking } from "@
 import type { PlayerActivity } from "@/lib/stats/player-activity";
 import type { RankingScope } from "@/lib/stats/ranking-eligibility";
 import { publicReportLinks, type PublicMatchDaySummary } from "@/lib/public-matches";
-import { publicSelection } from "@/lib/public-share";
+import { linkedSeason, publicSelection } from "@/lib/public-share";
 
 const PublicLoginForm = dynamic(() => import("@/components/PublicLoginForm"), {
   loading: () => <div role="status">正在加载登录表单…</div>
@@ -196,8 +196,9 @@ export default function PublicTeamPage() {
   const seasonId = overview?.selectedSeasonId;
   const [pendingSeasonId, setPendingSeasonId] = useState<string>();
   const [failedSeasonId, setFailedSeasonId] = useState<string>();
-  const loadVersion = useRef(0);
+  const activeRequest = useRef<AbortController | null>(null);
   const loadedSeason = useRef<string | undefined>(undefined);
+  const defaultSeason = useRef<string | undefined>(undefined);
   const [activeRankingKey, setActiveRankingKey] = useState("all-goals");
   const [rankingExpanded, setRankingExpanded] = useState(false);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>();
@@ -209,17 +210,20 @@ export default function PublicTeamPage() {
   const [failedCovers, setFailedCovers] = useState<string[]>([]);
 
   const load = useCallback(async (nextSeasonId?: string, initial = false) => {
-    const version = ++loadVersion.current;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     const params = new URLSearchParams(window.location.search);
-    const querySeasonId = nextSeasonId ?? (initial ? params.get("season") ?? undefined : loadedSeason.current);
+    const querySeasonId = nextSeasonId ?? (initial ? linkedSeason(params) : loadedSeason.current);
     setPendingSeasonId(querySeasonId);
     setLoading(true);
     setLoadError(undefined);
     try {
       const query = querySeasonId ? "?seasonId=" + encodeURIComponent(querySeasonId) : "";
-      const data = await requestJson<PublicOverview>("/api/public/overview" + query);
-      if (version !== loadVersion.current) return;
+      const data = await requestJson<PublicOverview>("/api/public/overview" + query, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       loadedSeason.current = data.selectedSeasonId;
+      if (!querySeasonId) defaultSeason.current = data.selectedSeasonId;
       setOverview(data);
       setFailedCovers([]);
       const current = new URLSearchParams(window.location.search);
@@ -232,11 +236,12 @@ export default function PublicTeamPage() {
         syncUrl(data.selectedSeasonId, ranking, player?.id);
       }
     } catch (error) {
-      if (version !== loadVersion.current) return;
+      if (controller.signal.aborted) return;
       setFailedSeasonId(querySeasonId);
       setLoadError(error instanceof ApiRequestError ? error.message : "球队数据加载失败，请检查网络后再试。");
     } finally {
-      if (version === loadVersion.current) {
+      if (!controller.signal.aborted) {
+        activeRequest.current = null;
         setPendingSeasonId(undefined);
         setLoading(false);
       }
@@ -252,14 +257,15 @@ export default function PublicTeamPage() {
       const params = new URLSearchParams(window.location.search);
       setSelectedPlayerId(params.get("player") ?? undefined);
       setActiveRankingKey(resolvePublicRanking(params.get("ranking")).rule.key);
-      const season = params.get("season");
-      if (season && season !== loadedSeason.current) void load(season);
+      // A previous history entry can be just "/" even after a season was selected.
+      const season = linkedSeason(params) ?? defaultSeason.current;
+      if (season !== loadedSeason.current) void load(undefined, true);
     }
 
     window.addEventListener("popstate", restoreLocation);
     return () => {
       window.removeEventListener("popstate", restoreLocation);
-      loadVersion.current++;
+      activeRequest.current?.abort();
     };
   }, [load]);
 
@@ -423,7 +429,7 @@ export default function PublicTeamPage() {
         {loadError ? (
           <div className="public-alert" role="alert">
             <span>{loadError}</span>
-            <Button type="link" icon={<RefreshCw size={15} />} onClick={() => void load(failedSeasonId, !overview)}>重新加载</Button>
+            <Button type="link" icon={<RefreshCw size={15} />} onClick={() => void load(failedSeasonId, !overview || !failedSeasonId)}>重新加载</Button>
           </div>
         ) : null}
 

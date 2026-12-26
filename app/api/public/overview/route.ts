@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { PUBLIC_SEASON_ID_LIMIT } from "@/lib/public-share";
 import { loadPublicSeasonStats } from "@/lib/server/stats";
 import { hasConfirmedTeamRanks } from "@/lib/stats/match-poster";
 
 export const dynamic = "force-dynamic";
 
-const seasonIdSchema = z.string().trim().max(128).optional();
+const seasonIdSchema = z.string().trim().max(PUBLIC_SEASON_ID_LIMIT).optional();
 
 export async function GET(request: Request) {
   try {
