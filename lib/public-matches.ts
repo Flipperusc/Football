@@ -1,4 +1,5 @@
 import type { InternalFormat, InternalTeamColor } from "./internal-match";
+import { publicSelection } from "./public-share";
 
 export type PublicMatchDaySummary = {
   id: string;
@@ -16,9 +17,7 @@ export type PublicMatchDaySummary = {
 };
 
 export function publicReportLinks(matches: PublicMatchDaySummary[], seasonId: string | undefined, ranking: string) {
-  const params = new URLSearchParams();
-  if (seasonId) params.set("season", seasonId);
-  if (ranking !== "all-goals") params.set("ranking", ranking);
+  const params = publicSelection(seasonId, ranking);
   const query = params.size ? "?" + params.toString() : "";
   return new Map(matches.filter(match => match.type === "INTERNAL" && match.hasReport)
     .map(match => [match.id, "/matchdays/" + encodeURIComponent(match.id) + "/share" + query]));

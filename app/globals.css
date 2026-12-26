@@ -169,6 +169,7 @@ a {
 .public-nav :is(a, button):hover,
 .public-admin-button:hover,
 .club-menu:hover,
+.public-share-button:hover,
 .public-rules-trigger:hover {
   color: var(--public-blue);
 }
@@ -230,6 +231,7 @@ a {
 
 .public-admin-button,
 .club-menu,
+.public-share-button,
 .public-rules-trigger,
 .public-ranking-more,
 .public-ranking-tabs button,
@@ -244,6 +246,7 @@ a {
 
 .public-admin-button,
 .club-menu,
+.public-share-button,
 .public-rules-trigger,
 .public-ranking-more {
   min-height: 44px;
@@ -616,6 +619,19 @@ a {
 .club-ranking-controls h2 {
   margin-right: auto;
 }
+
+.public-ranking-actions {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+}
+.public-share-button, .public-rules-trigger {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  white-space: nowrap;
+}
+.public-share-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .club-ranking-controls .ant-segmented {
   padding: 4px;
@@ -1749,7 +1765,8 @@ a {
     clip-path: inset(50%);
   }
   .club-ranking-controls .ant-segmented-item-label { padding-inline: 14px; }
-  .public-rules-trigger { font-size: 13px; gap: 4px; }
+  .public-ranking-actions { gap: 12px; }
+  .public-share-button, .public-rules-trigger { font-size: 13px; gap: 4px; }
   .public-ranking-tabs {
     gap: 0;
     margin-top: 4px;
@@ -1799,6 +1816,11 @@ a {
 @media (max-width: 410px) {
   .club-rankings { padding-inline: 12px; }
   .club-ranking-controls .ant-segmented-item-label { padding-inline: 11px; }
+}
+
+@media (max-width: 375px) {
+  .public-ranking-actions { gap: 4px; }
+  .public-share-button span { display: none; }
 }
 
 @media (max-width: 355px) {

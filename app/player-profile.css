@@ -11,7 +11,9 @@
 .player-drawer-title .club-mark { width: 30px; height: 30px; flex: none; }
 .player-drawer-title .club-mark img { width: 100%; height: 100%; object-fit: contain; }
 .player-drawer-title strong { white-space: nowrap; font-weight: 850; }
-.player-drawer-title > span:last-child {
+.player-drawer-title .public-share-button { flex: none; color: #40577b; margin-right: -8px; }
+.player-drawer-title .public-share-button:hover { color: var(--accent); }
+.player-drawer-season {
   margin-left: auto;
   color: #536887;
   text-align: right;

@@ -193,6 +193,34 @@ test("public search prioritizes numbers and lets teammates recover from empty fi
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
+test("a teammate can share just the selected ranking or player on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: overview("1") }));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: undefined });
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+  await page.goto("/?season=1&ranking=internal-goals-rate&source=private#latest");
+  const origin = new URL(page.url()).origin;
+  await page.getByRole("button", { name: "分享榜单" }).click();
+  await expect(page.getByLabel("榜单链接", { exact: true })).toHaveValue(origin + "/?season=1&ranking=internal-goals-rate#rankings");
+  await page.getByRole("button", { name: /完\s*成/ }).click();
+  await page.locator(".public-ranking-row").first().click();
+  const drawer = page.getByRole("dialog", { name: "队员2的球员档案" });
+  await drawer.getByRole("button", { name: "分享球员档案" }).click();
+  const link = page.getByLabel("球员档案链接", { exact: true });
+  const sharedUrl = origin + "/?season=1&ranking=internal-goals-rate&player=1#rankings";
+  await expect(link).toHaveValue(sharedUrl);
+  await page.getByRole("button", { name: /完\s*成/ }).click();
+  await expect(drawer).toBeVisible();
+  await page.goto(sharedUrl);
+  await expect(drawer.locator("h2")).toHaveText("队员2");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("tabpanel", { name: "队内场均进球" })).toBeInViewport();
+  await expect(page).toHaveURL(origin + "/?season=1&ranking=internal-goals-rate#rankings");
+});
+
 test("public ranking controls fit phone widths and expose all 15 rankings", async ({ page }, info) => {
   await page.route("**/api/public/overview*", (route) => route.fulfill({ json: overview("0") }));
   const tabs = page.locator(".public-ranking-tabs");
@@ -204,6 +232,8 @@ test("public ranking controls fit phone widths and expose all 15 rankings", asyn
     await expect(tabs).toBeVisible();
     await expect(page.getByLabel("查找球员")).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".public-ranking-row").nth(2)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "分享榜单" })).toBeInViewport({ ratio: 1 });
+    expect(await page.locator(".club-ranking-controls").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     for (const group of rankingRuleGroups) {
       await chooseScope(page, group.label);
       if (group.scope === "internal") {

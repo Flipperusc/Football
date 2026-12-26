@@ -8,6 +8,7 @@ import { TeamKit } from "@/components/ClubIdentity";
 import { MatchPoster } from "@/components/MatchPoster";
 import type { MatchPosterSummary } from "@/lib/stats/match-poster";
 import { ApiRequestError, requestJson } from "@/lib/client-types";
+import { sharePublicLink } from "@/lib/public-share";
 import type { StoredGoalAttribution } from "@/lib/match-events";
 import { shareEventText } from "@/lib/stats/share-events";
 import {
@@ -211,20 +212,9 @@ export default function MatchDaySharePage() {
       url
     };
     setManualLink("");
-    if (navigator.share) {
-      try {
-        await navigator.share(payload);
-        return;
-      } catch (error) {
-        if ((error as Error).name === "AbortError") return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      message.success("分享链接已复制");
-    } catch {
-      setManualLink(url);
-    }
+    const action = await sharePublicLink(payload);
+    if (action === "copied") message.success("分享链接已复制");
+    if (action === "manual") setManualLink(url);
   }
 
   return (

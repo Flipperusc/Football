@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AutoComplete, Button, Drawer, Dropdown, Empty, Input, Modal, Segmented, Skeleton } from "antd";
 import { PublicMatches } from "@/components/PublicMatches";
+import { PublicShareButton } from "@/components/PublicShareButton";
 import { PublicRoster } from "@/components/PublicRoster";
 import { PublicPlayerProfile } from "@/components/PublicPlayerProfile";
 import "./player-profile.css";
@@ -27,6 +28,7 @@ import { buildPublicRanking, getPlayerRankLabels, resolvePublicRanking } from "@
 import type { PlayerActivity } from "@/lib/stats/player-activity";
 import type { RankingScope } from "@/lib/stats/ranking-eligibility";
 import { publicReportLinks, type PublicMatchDaySummary } from "@/lib/public-matches";
+import { publicSelection } from "@/lib/public-share";
 
 const PublicLoginForm = dynamic(() => import("@/components/PublicLoginForm"), {
   loading: () => <div role="status">正在加载登录表单…</div>
@@ -57,12 +59,7 @@ const navigation = [
 
 function syncUrl(seasonId: string | undefined, ranking: string, playerId?: string, push = false) {
   const url = new URL(window.location.href);
-  if (seasonId) url.searchParams.set("season", seasonId);
-  else url.searchParams.delete("season");
-  if (ranking !== "all-goals") url.searchParams.set("ranking", ranking);
-  else url.searchParams.delete("ranking");
-  if (playerId) url.searchParams.set("player", playerId);
-  else url.searchParams.delete("player");
+  publicSelection(seasonId, ranking, playerId, url.searchParams);
   url.searchParams.delete("admin");
   if (push) window.history.pushState({ clubPlayer: true }, "", url);
   else window.history.replaceState(playerId && window.history.state?.clubPlayer ? { clubPlayer: true } : null, "", url);
@@ -448,9 +445,13 @@ export default function PublicTeamPage() {
                     ]}
                     onChange={changeRankingScope}
                   />
-                  <button className="public-rules-trigger" type="button" onClick={() => setRulesOpen(true)}>
-                    <CircleHelp size={16} />规则
-                  </button>
+                  <div className="public-ranking-actions">
+                    <button className="public-rules-trigger" type="button" onClick={() => setRulesOpen(true)}>
+                      <CircleHelp size={16} />规则
+                    </button>
+                    {currentSeason && <PublicShareButton seasonId={seasonId} ranking={activeRankingKey}
+                      description={currentSeason.name + " · " + activeRanking.title} />}
+                  </div>
                 </div>
                 <PublicRankingTabs scope={rankingScope} options={rankingGroup.rules}
                   selected={activeRanking.key} onSelect={selectRanking} />
@@ -503,7 +504,9 @@ export default function PublicTeamPage() {
         title={<div className="player-drawer-title">
           <ClubMark logoUrl={teamLogoUrl} />
           <strong>{TEAM_NAME}</strong>
-          <span>{currentSeason?.name}</span>
+          <span className="player-drawer-season">{currentSeason?.name}</span>
+          {selectedPlayer && <PublicShareButton seasonId={seasonId} ranking={activeRankingKey} playerId={selectedPlayer.id}
+            description={[currentSeason?.name, selectedPlayer.name + "的球员档案"].filter(Boolean).join(" · ")} />}
         </div>}
       >
         {selectedPlayer && <PublicPlayerProfile key={selectedPlayer.id} player={selectedPlayer}
