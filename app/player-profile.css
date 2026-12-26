@@ -1,7 +1,7 @@
 .player-drawer .ant-drawer-body { padding: 0; overscroll-behavior: contain; }
 .player-drawer .ant-drawer-header { padding: 6px 12px 6px 18px; }
 .player-drawer .ant-drawer-header-title { flex-direction: row-reverse; gap: 8px; }
-.player-drawer .ant-drawer-close { margin: 0; width: 44px; height: 44px; justify-content: center; }
+.player-drawer .ant-drawer-close { flex: none; margin: 0; width: 44px; height: 44px; justify-content: center; }
 .player-drawer-title {
   display: flex;
   gap: 9px;
@@ -17,6 +17,7 @@
   margin-left: auto;
   color: #536887;
   text-align: right;
+  text-wrap: balance;
   overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 500;
@@ -197,6 +198,9 @@
 }
 .activity-report:hover { text-decoration: underline; text-underline-offset: 4px; }
 @media (max-width: 359px) {
+  .player-drawer .ant-drawer-header { padding-inline: 12px 6px; }
+  .player-drawer-title { gap: 6px; }
+  .player-drawer-title strong { font-size: 15px; }
   .profile-extra { font-size: 12px; }
   .profile-extra div { flex-direction: column-reverse; align-items: center; }
   .profile-activity summary { gap: 5px; font-size: 13px; }

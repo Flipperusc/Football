@@ -195,7 +195,10 @@ test("public search prioritizes numbers and lets teammates recover from empty fi
 
 test("a teammate can share just the selected ranking or player on a narrow phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.route("**/api/public/overview*", route => route.fulfill({ json: overview("1") }));
+  const data = overview("1");
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: {
+    ...data, seasons: data.seasons.map(s => ({ ...s, name: "2026 " + s.name }))
+  } }));
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "share", { value: undefined });
     Object.defineProperty(navigator, "clipboard", { value: undefined });
@@ -207,6 +210,14 @@ test("a teammate can share just the selected ranking or player on a narrow phone
   await page.getByRole("button", { name: /完\s*成/ }).click();
   await page.locator(".public-ranking-row").first().click();
   const drawer = page.getByRole("dialog", { name: "队员2的球员档案" });
+  await expect(drawer.locator(".player-drawer-season")).toHaveText("2026 夏季联赛");
+  expect(await drawer.locator(".ant-drawer-header").evaluate(header => {
+    const season = header.querySelector<HTMLElement>(".player-drawer-season")!;
+    const buttons = Array.from(header.querySelectorAll("button"), button => button.getBoundingClientRect())
+      .sort((a, b) => a.left - b.left);
+    return season.clientHeight <= parseFloat(getComputedStyle(season).lineHeight) + 1 &&
+      buttons.length === 2 && buttons.every(box => box.width >= 44 && box.height >= 44) && buttons[0].right <= buttons[1].left;
+  })).toBe(true);
   await drawer.getByRole("button", { name: "分享球员档案" }).click();
   const link = page.getByLabel("球员档案链接", { exact: true });
   const sharedUrl = origin + "/?season=1&ranking=internal-goals-rate&player=1#rankings";
