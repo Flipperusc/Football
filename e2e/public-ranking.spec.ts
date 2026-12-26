@@ -25,6 +25,34 @@ async function chooseScope(page: Page, label: string) {
   await page.locator(".club-ranking-controls").getByText(label, { exact: true }).click();
 }
 
+test("ranking links, profile positions and browser history agree on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: overview("1") }));
+  await page.goto("/?season=1&ranking=internal-goals-rate#rankings");
+  const panel = page.getByRole("tabpanel", { name: "队内场均进球" });
+  const drawer = page.getByRole("dialog");
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole("button", { name: /队内场均进球，更多榜单/ })).toBeVisible();
+  await expect(panel.locator(".public-rank-context").first()).toContainText("#2");
+  await panel.locator(".public-ranking-row").first().click();
+  await expect(drawer.locator(".profile-totals small")).toHaveText(["第 2 名", "第 2 名", /第 \d+ 名/, "第 2 名"]);
+  await page.goBack();
+  await expect(drawer).toBeHidden();
+  await expect(panel).toBeVisible();
+  await page.goForward();
+  await expect(drawer.locator("h2")).toHaveText("队员2");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await chooseScope(page, "队外赛");
+  await page.getByRole("tab", { name: "队外助攻榜" }).click();
+  await expect(page).toHaveURL(/ranking=external-assists#rankings/);
+  await page.reload();
+  await expect(page.getByRole("tabpanel", { name: "队外助攻榜" })).toBeVisible();
+  await page.goto("/?season=unknown&ranking=unknown&player=unknown");
+  await expect(page.getByRole("tabpanel", { name: "总射手榜" })).toBeVisible();
+  await expect(page).toHaveURL(/\?season=1$/);
+});
+
 test("player spotlight shows the right kit, scope and expandable match events", async ({ page }, info) => {
   const source = overview("0");
   const entry = { playerId: "0", occurredAt: "2026-12-13T00:00:00Z", matchId: "m", matchLabel: "队内赛" };

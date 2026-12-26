@@ -717,7 +717,7 @@ a {
 .public-ranking-row {
   width: 100%;
   display: grid;
-  grid-template-columns: 32px 44px minmax(90px, 1fr) 94px minmax(80px, 0.9fr) 92px 16px;
+  grid-template-columns: 32px 44px minmax(90px, 1fr) 120px minmax(64px, 0.9fr) minmax(92px, auto) 16px;
   align-items: center;
   gap: 12px;
   min-height: 70px;
@@ -790,12 +790,20 @@ a {
   display: block;
 }
 
+.public-rank-identity {
+  display: contents;
+}
+
 .public-rank-name {
   font-size: 17px;
   overflow-wrap: anywhere;
 }
 
 .public-rank-context {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
   font-size: 13px;
   color: var(--public-muted);
   overflow-wrap: anywhere;
@@ -1573,7 +1581,7 @@ a {
   .public-topbar .club-container { gap: 32px; }
   .public-nav { gap: 20px; }
   .public-ranking-row {
-    grid-template-columns: 28px 42px minmax(72px, 1fr) 76px minmax(44px, 0.6fr) 82px 16px;
+    grid-template-columns: 28px 42px minmax(72px, 1fr) 110px minmax(40px, 0.6fr) minmax(82px, auto) 16px;
     gap: 8px;
   }
   .public-ranking-tabs { gap: 20px; }
@@ -1674,10 +1682,13 @@ a {
   .public-ranking-tabs button { font-size: 14px; min-width: 44px; flex: 1 0 auto; justify-content: center; gap: 3px; }
   .public-ranking-tabs button:not(.ranking-extra) svg { display: none; }
   .public-ranking-tabs .ranking-extra svg { flex: none; }
-  .public-rank-context { display: none; }
+  .public-rank-identity { display: grid; min-width: 0; gap: 2px; line-height: 1.25; }
+  .public-rank-context { gap: 2px 6px; font-size: 12px; }
+  .public-rank-context:empty { display: none; }
+  .public-rank-context > span + span .rank-attendance { display: none; }
   .public-ranking-list { margin-top: 12px; }
   .public-ranking-row {
-    grid-template-columns: 24px 36px minmax(0, 1fr) minmax(32px, 0.8fr) auto 14px;
+    grid-template-columns: 24px 36px minmax(0, 1fr) minmax(28px, 0.65fr) auto 14px;
     gap: 8px;
     padding: 10px 8px;
     min-height: 62px;
@@ -1715,7 +1726,10 @@ a {
   .club-season select { font-size: 13px; }
   .club-ranking-controls .ant-segmented-item-label { padding-inline: 8px; font-size: 13px; }
   .public-ranking-tabs button { font-size: 13px; }
-  .public-ranking-row { grid-template-columns: 24px 36px minmax(0, 1fr) auto 14px; }
+}
+
+@media (max-width: 379px) {
+  .public-ranking-row { grid-template-columns: 24px 36px minmax(0, 1fr) auto 14px; gap: 6px; }
   .public-rank-track { display: none; }
 }
 

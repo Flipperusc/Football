@@ -61,6 +61,7 @@ export type MatchDay = {
 export type PlayerStats = {
   playerId: string;
   name: string;
+  jerseyNumber?: number | null;
   position?: string | null;
   avatarUrl?: string | null;
   internalGoals: number;

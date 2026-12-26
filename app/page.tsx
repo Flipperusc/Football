@@ -1,6 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,8 +7,8 @@ import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, Modal,
 import { PublicPlayerProfile } from "@/components/PublicPlayerProfile";
 import "./player-profile.css";
 import {
-  Activity, ArrowRight, CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake,
-  LockKeyhole, Medal, Menu, RefreshCw, Search, Shield, Shirt, Target, TrendingUp, Trophy, UsersRound
+  ArrowRight, CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake,
+  LockKeyhole, Menu, RefreshCw, Search, Shield, Shirt, Target, Trophy, UsersRound
 } from "lucide-react";
 import { RankingRulesModal } from "@/components/RankingRulesModal";
 import { PublicRankingTabs } from "@/components/PublicRankingTabs";
@@ -20,14 +19,10 @@ import type { Player, PlayerStats, Season, TeamPhoto, TeamSetting } from "@/lib/
 import { requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
 import { matchesPlayerNameOrJersey } from "@/lib/player-search";
-import { getRankingRule } from "@/lib/ranking-rules";
-import { rankGoalkeepers, rankPublicPlayers } from "@/lib/stats/calculate";
+import { getRankingRuleGroup } from "@/lib/ranking-rules";
+import { buildPublicRanking, getPlayerRankLabels, resolvePublicRanking } from "@/lib/stats/public-rankings";
 import type { PlayerActivity } from "@/lib/stats/player-activity";
-import {
-  AVERAGE_RANKING_MIN_APPEARANCES,
-  filterAverageRankingCandidates,
-  getAverageRankingScope
-} from "@/lib/stats/ranking-eligibility";
+import type { RankingScope } from "@/lib/stats/ranking-eligibility";
 import {
   getInternalMatchLabel,
   normalizeInternalFormat,
@@ -64,18 +59,7 @@ type PublicOverview = {
   activities: PlayerActivity[];
   matches: PublicMatchDaySummary[];
 };
-type RankingScope = "all" | "internal" | "external";
-type RankingDefinition = {
-  key: string;
-  title: string;
-  description: string;
-  icon: ReactNode;
-  rows: PlayerStats[];
-  metricLabel: string;
-  formatter?: (value: number) => string;
-  valueGetter: (row: PlayerStats) => number;
-  emptyText?: string;
-};
+type RankingDefinition = ReturnType<typeof buildPublicRanking<PlayerStats>>;
 
 const TEAM_NAME = "灵眸GPU";
 const ROSTER_PREVIEW_COUNT = 12;
@@ -89,8 +73,17 @@ const teamLabels: Record<TeamResultSummary["teamColor"], string> = {
   RED: "红队", GREEN: "绿队", BLUE: "蓝队", WHITE: "白队"
 };
 
-function formatRate(value?: number) {
-  return (value ?? 0).toFixed(2);
+function syncUrl(seasonId: string | undefined, ranking: string, playerId?: string, push = false) {
+  const url = new URL(window.location.href);
+  if (seasonId) url.searchParams.set("season", seasonId);
+  else url.searchParams.delete("season");
+  if (ranking !== "all-goals") url.searchParams.set("ranking", ranking);
+  else url.searchParams.delete("ranking");
+  if (playerId) url.searchParams.set("player", playerId);
+  else url.searchParams.delete("player");
+  url.searchParams.delete("admin");
+  if (push) window.history.pushState({ clubPlayer: true }, "", url);
+  else window.history.replaceState(playerId && window.history.state?.clubPlayer ? { clubPlayer: true } : null, "", url);
 }
 function formatMatchDate(value: string) {
   const date = new Date(value);
@@ -157,9 +150,6 @@ function PlayerLookup({ players, onOpenPlayer }: {
   );
 }
 
-function safeAverage(total: number, appearances: number) {
-  return appearances > 0 ? total / appearances : 0;
-}
 function RankingBoard({
   definition, scope, expanded, onToggleExpanded, onOpenPlayer
 }: {
@@ -169,9 +159,9 @@ function RankingBoard({
   onToggleExpanded: () => void;
   onOpenPlayer: (playerId: string) => void;
 }) {
-  const { rows, valueGetter, metricLabel, formatter = String } = definition;
+  const { rows, valueGetter, metricLabel, formatter } = definition;
   if (!rows.length) {
-    return <div className="public-ranking-board public-ranking-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={definition.emptyText ?? "本赛季暂无该项数据"} /></div>;
+    return <div className="public-ranking-board public-ranking-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={definition.emptyText} /></div>;
   }
   const leadingValue = valueGetter(rows[0]);
   return (
@@ -185,9 +175,12 @@ function RankingBoard({
               <button className="public-ranking-row" type="button" onClick={() => onOpenPlayer(row.playerId)}>
                 <span className="public-rank-index">{index + 1}</span>
                 <PublicPlayerAvatar player={row} className="public-mini-avatar" priority={index < 3} />
-                <strong className="public-rank-name">{row.name}</strong>
-                <span className="public-rank-context">
-                  {metricLabel === "场" ? row.position : "出勤 " + appearances + " 场"}
+                <span className="public-rank-identity">
+                  <strong className="public-rank-name">{row.name}</strong>
+                  <span className="public-rank-context">
+                    {row.jerseyNumber != null && <span>#{row.jerseyNumber}</span>}
+                    {metricLabel === "场" ? row.position : <span><span className="rank-attendance">出勤 </span>{appearances} 场</span>}
+                  </span>
                 </span>
                 <span className="public-rank-track" aria-hidden="true">
                   <span style={{ width: (leadingValue > 0 ? Math.max(0, value) / leadingValue * 100 : 0) + "%" }} />
@@ -255,14 +248,13 @@ export default function PublicTeamPage() {
   const [pendingSeasonId, setPendingSeasonId] = useState<string>();
   const [failedSeasonId, setFailedSeasonId] = useState<string>();
   const loadVersion = useRef(0);
-  const [rankingScope, setRankingScope] = useState<RankingScope>("all");
   const [activeRankingKey, setActiveRankingKey] = useState("all-goals");
   const [rankingExpanded, setRankingExpanded] = useState(false);
   const [playerSearch, setPlayerSearch] = useState("");
   const [positionFilter, setPositionFilter] = useState("all");
   const [rosterMode, setRosterMode] = useState<"active" | "all">("active");
   const [rosterExpanded, setRosterExpanded] = useState(false);
-  const [selectedPlayer, setSelectedPlayer] = useState<Player>();
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string>();
   const [loginOpen, setLoginOpen] = useState(false);
   const [honorsOpen, setHonorsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -284,12 +276,14 @@ export default function PublicTeamPage() {
       if (version !== loadVersion.current) return;
       setOverview(data);
       setFailedCovers([]);
-      if (initial) {
-        const playerId = params.get("player");
-        if (playerId) setSelectedPlayer(data.players.find((player) => player.id === playerId));
-      } else {
-        const openPlayerId = new URLSearchParams(window.location.search).get("player");
-        syncUrl(data.selectedSeasonId, openPlayerId ?? undefined);
+      const current = new URLSearchParams(window.location.search);
+      const playerId = current.get("player");
+      const player = data.players.find(item => item.id === playerId);
+      setSelectedPlayerId(player?.id);
+      const ranking = resolvePublicRanking(current.get("ranking")).rule.key;
+      if (initial) setActiveRankingKey(ranking);
+      if (!initial || current.has("season") || current.has("player") || current.has("ranking")) {
+        syncUrl(data.selectedSeasonId, ranking, player?.id);
       }
     } catch (error) {
       if (version !== loadVersion.current) return;
@@ -322,11 +316,26 @@ export default function PublicTeamPage() {
 
   useEffect(() => {
     void load(undefined, true);
-    if (
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("admin") === "login_required"
-    ) setLoginOpen(true);
+    if (new URLSearchParams(window.location.search).get("admin") === "login_required") setLoginOpen(true);
+
+    function restoreLocation() {
+      if (window.location.pathname !== "/") return;
+      const params = new URLSearchParams(window.location.search);
+      setSelectedPlayerId(params.get("player") ?? undefined);
+      setActiveRankingKey(resolvePublicRanking(params.get("ranking")).rule.key);
+    }
+
+    window.addEventListener("popstate", restoreLocation);
+    return () => window.removeEventListener("popstate", restoreLocation);
   }, []);
+
+  const ready = Boolean(overview);
+  useEffect(() => {
+    // Section links can arrive before the asynchronously loaded panels exist.
+    if (ready && navigation.some(item => item.href === window.location.hash)) {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    }
+  }, [ready]);
 
   const seasons = overview?.seasons ?? [];
   const players = overview?.players ?? [];
@@ -381,70 +390,9 @@ export default function PublicTeamPage() {
       ? filteredPlayerCards
       : filteredPlayerCards.slice(0, ROSTER_PREVIEW_COUNT);
 
-  const rankingDefinitions = useMemo<RankingDefinition[]>(() => {
-    const make = (
-      key: string,
-      title: string,
-      description: string,
-      icon: ReactNode,
-      valueGetter: (row: PlayerStats) => number,
-      metricLabel: string,
-      formatter?: (value: number) => string
-    ): RankingDefinition => {
-      const rule = getRankingRule(key);
-      const averageScope = getAverageRankingScope(key);
-      const candidates = averageScope ? filterAverageRankingCandidates(stats, averageScope) : stats;
-      return {
-        key,
-        title: rule?.title ?? title,
-        description: rule?.description ?? description,
-        icon,
-        rows: rankPublicPlayers(candidates, valueGetter),
-        valueGetter,
-        metricLabel,
-        formatter,
-        emptyText: averageScope ? `暂无球员达到 ${AVERAGE_RANKING_MIN_APPEARANCES} 场出勤门槛` : undefined
-      };
-    };
-
-    if (rankingScope === "all") {
-      return [
-        make("all-goals", "总射手榜", "队内赛与队外赛进球总和", <Target size={18} />, (row) => row.totalGoals, "球"),
-        make("all-assists", "总助攻榜", "队内赛与队外赛助攻总和", <Handshake size={18} />, (row) => row.totalAssists, "助"),
-        make("all-appearances", "总出勤榜", "全部已确认比赛出勤次数", <Activity size={18} />, (row) => row.totalAppearances, "场"),
-        make("all-goals-rate", "场均进球", "总进球除以总出勤", <TrendingUp size={18} />, (row) => row.goalsPerAppearance, "球/场", formatRate)
-      ];
-    }
-    if (rankingScope === "external") {
-      return [
-        make("external-goals", "队外射手榜", "队外赛进球统计", <Target size={18} />, (row) => row.externalGoals, "球"),
-        make("external-assists", "队外助攻榜", "队外赛助攻统计", <Handshake size={18} />, (row) => row.externalAssists, "助"),
-        make("external-appearances", "队外出勤榜", "队外赛出勤次数", <Activity size={18} />, (row) => row.externalAppearances, "场")
-      ];
-    }
-    return [
-      make("internal-points", "队内积分榜", "按队内赛名次获得的个人赛季积分", <Medal size={18} />, (row) => row.internalSeasonPoints, "分"),
-      {
-        key: "internal-goalkeepers",
-        title: getRankingRule("internal-goalkeepers")?.title ?? "门将榜",
-        description: getRankingRule("internal-goalkeepers")?.description ?? "按队内积分和出勤排序",
-        icon: <Shield size={18} />,
-        rows: rankGoalkeepers(stats),
-        valueGetter: (row) => row.internalSeasonPoints,
-        metricLabel: "分"
-      },
-      make("internal-goals", "队内射手榜", "队内赛进球统计", <Target size={18} />, (row) => row.internalGoals, "球"),
-      make("internal-assists", "队内助攻榜", "队内赛助攻统计", <Handshake size={18} />, (row) => row.internalAssists, "助"),
-      make("internal-appearances", "队内出勤榜", "队内赛阵容出勤次数", <Activity size={18} />, (row) => row.internalAppearances, "场"),
-      make("best-defenders", "最佳后卫榜", "获得最佳后卫奖项次数", <Shield size={18} />, (row) => row.bestDefenderAwards, "次"),
-      make("internal-points-rate", "场均积分", "队内积分除以队内出勤", <TrendingUp size={18} />, (row) => safeAverage(row.internalSeasonPoints, row.internalAppearances), "分/场", formatRate),
-      make("internal-goals-rate", "队内场均进球", "队内进球除以队内出勤", <Trophy size={18} />, (row) => safeAverage(row.internalGoals, row.internalAppearances), "球/场", formatRate)
-    ];
-  }, [rankingScope, stats]);
-
-  const activeRanking =
-    rankingDefinitions.find((definition) => definition.key === activeRankingKey) ??
-    rankingDefinitions[0];
+  const { group: rankingGroup } = resolvePublicRanking(activeRankingKey);
+  const rankingScope = rankingGroup.scope;
+  const activeRanking = useMemo(() => buildPublicRanking(stats, activeRankingKey), [stats, activeRankingKey]);
 
   const summary = useMemo(
     () => ({
@@ -459,40 +407,35 @@ export default function PublicTeamPage() {
   function selectRanking(key: string) {
     setActiveRankingKey(key);
     setRankingExpanded(false);
-  }
-
-  function syncUrl(nextSeasonId?: string, playerId?: string) {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    if (nextSeasonId) url.searchParams.set("season", nextSeasonId);
-    else url.searchParams.delete("season");
-    if (playerId) url.searchParams.set("player", playerId);
-    else url.searchParams.delete("player");
-    url.searchParams.delete("admin");
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    syncUrl(seasonId, key);
   }
 
   function openPlayer(playerId: string) {
-    const player = players.find((item) => item.id === playerId);
-    if (!player) return;
-    setSelectedPlayer(player);
-    syncUrl(seasonId, player.id);
+    if (!players.some(item => item.id === playerId)) return;
+    setSelectedPlayerId(playerId);
+    // One browser Back closes a profile opened here. A shared profile can still close in place.
+    syncUrl(seasonId, activeRankingKey, playerId, true);
   }
 
   function closePlayer() {
-    setSelectedPlayer(undefined);
-    syncUrl(seasonId);
+    if (window.history.state?.clubPlayer) {
+      window.history.back();
+      return;
+    }
+    setSelectedPlayerId(undefined);
+    syncUrl(seasonId, activeRankingKey);
   }
 
   function changeRankingScope(value: string | number) {
-    const nextScope = value as RankingScope;
-    setRankingScope(nextScope);
-    selectRanking(
-      nextScope === "all" ? "all-goals" : nextScope === "internal" ? "internal-points" : "external-goals"
-    );
+    selectRanking(getRankingRuleGroup(value as RankingScope).rules[0].key);
   }
 
+  const selectedPlayer = players.find(player => player.id === selectedPlayerId);
   const selectedStats = selectedPlayer ? statsByPlayerId.get(selectedPlayer.id) : undefined;
+  const rankLabels = useMemo(
+    () => selectedPlayerId ? getPlayerRankLabels(stats, selectedPlayerId) : [],
+    [stats, selectedPlayerId]
+  );
   const selectedActivities = selectedPlayer
     ? activities.filter((activity) => activity.playerId === selectedPlayer.id)
     : [];
@@ -590,7 +533,7 @@ export default function PublicTeamPage() {
                     <CircleHelp size={16} />规则
                   </button>
                 </div>
-                <PublicRankingTabs scope={rankingScope} options={rankingDefinitions}
+                <PublicRankingTabs scope={rankingScope} options={rankingGroup.rules}
                   selected={activeRanking.key} onSelect={selectRanking} />
                 <div role="tabpanel" id="ranking-panel" aria-label={activeRanking.title}>
                   {!currentSeason ? <Empty description="还没有可展示的赛季数据" /> : (
@@ -684,7 +627,7 @@ export default function PublicTeamPage() {
         </div>}
       >
         {selectedPlayer && <PublicPlayerProfile key={selectedPlayer.id} player={selectedPlayer}
-          stats={selectedStats} activities={selectedActivities} />}
+          stats={selectedStats} activities={selectedActivities} rankLabels={rankLabels} />}
       </Drawer>
 
       <RankingRulesModal open={rulesOpen} initialScope={rankingScope} initialKey={activeRanking.key} onClose={() => setRulesOpen(false)} />

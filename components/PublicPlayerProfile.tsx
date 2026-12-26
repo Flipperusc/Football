@@ -6,8 +6,8 @@ import type { Player, PlayerStats } from "@/lib/client-types";
 import { activityDetail, groupPlayerActivities, type PlayerActivity } from "@/lib/stats/player-activity";
 import { PublicPlayerAvatar } from "./PublicPlayerAvatar";
 
-function Metric({ name, value }: { name: string; value?: number | string }) {
-  return <div><strong>{value ?? 0}</strong><span>{name}</span></div>;
+function Metric({ name, value, rank }: { name: string; value?: number | string; rank?: string }) {
+  return <div><strong>{value ?? 0}</strong><span>{name}</span>{rank && <small>{rank}</small>}</div>;
 }
 
 function SeasonPerformance({ stats }: { stats?: PlayerStats }) {
@@ -96,8 +96,9 @@ function PlayerJersey({ player }: { player: Player }) {
   );
 }
 
-export function PublicPlayerProfile({ player, stats, activities }: {
+export function PublicPlayerProfile({ player, stats, activities, rankLabels }: {
   player: Player;
+  rankLabels: string[];
   stats?: PlayerStats;
   activities: PlayerActivity[];
 }) {
@@ -116,11 +117,11 @@ export function PublicPlayerProfile({ player, stats, activities }: {
         </div>
         <PlayerJersey player={player} />
       </div>
-      <div className="profile-totals">
-        <Metric name="总进球" value={stats?.totalGoals} />
-        <Metric name="总助攻" value={stats?.totalAssists} />
-        <Metric name="总出勤" value={stats?.totalAppearances} />
-        <Metric name="场均进球" value={(stats?.goalsPerAppearance ?? 0).toFixed(2)} />
+      <div className="profile-totals" role="group" aria-label="赛季总数据与排名">
+        <Metric name="总进球" value={stats?.totalGoals} rank={rankLabels[0]} />
+        <Metric name="总助攻" value={stats?.totalAssists} rank={rankLabels[1]} />
+        <Metric name="总出勤" value={stats?.totalAppearances} rank={rankLabels[2]} />
+        <Metric name="场均进球" value={(stats?.goalsPerAppearance ?? 0).toFixed(2)} rank={rankLabels[3]} />
       </div>
       <SeasonPerformance stats={stats} />
       <RecentActivities activities={activities} />
