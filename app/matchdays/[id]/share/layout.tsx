@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from "react";
 import { ClubIdentity } from "@/components/ClubIdentity";
 import { ReportHomeLink } from "./ReportHomeLink";
 import { prisma } from "@/lib/prisma";
+import "@/app/report.css";
 
 async function ReportIdentity() {
   // The same public logo as the homepage, without loading the entire season overview.

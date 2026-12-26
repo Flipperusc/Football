@@ -16,7 +16,15 @@
   gap: 10px;
 }
 .report-bar > div { height: 72px; }
-.report-bar .row-link { min-height: 44px; font-weight: 600; color: #345074; }
+.report-bar .row-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  min-height: 44px;
+  font-weight: 600;
+  color: #345074;
+}
 .report-controls { margin: 26px 0 20px; }
 .report-controls h1 { margin: 0; font-size: 26px; color: var(--navy); font-weight: 800; }
 .report-actions .ant-btn { height: 38px; }

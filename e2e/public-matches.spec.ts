@@ -2,9 +2,30 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import type { PublicMatchDaySummary } from "../lib/public-matches";
+import { signInAdmin } from "./support/admin";
 
 const db = new PrismaClient({ datasources: { db: { url: process.env.E2E_DATABASE_URL } } });
 test.afterAll(() => db.$disconnect());
+
+test("visitors can enter the management layout and return to the public site on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await signInAdmin(page);
+  await expect(page.locator(".admin-layout")).toHaveCSS("display", "grid");
+  await expect(page.locator(".admin-sidebar")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".admin-layout")).toHaveCSS("display", "grid");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".admin-sidebar")).toBeHidden();
+  await page.getByRole("button", { name: "打开后台导航" }).click();
+  await expect(page.getByRole("dialog").getByRole("navigation", { name: "后台导航" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("link", { name: "返回前台" }).click();
+  await expect(page.locator(".admin-layout")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "球队数据中心" })).toBeVisible();
+  await expect(page.getByLabel("查找球员", { exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
 
 test("a recent external fixture never hides an older report or links to a draft", async ({ page }, info) => {
   const season = await db.season.create({ data: {
@@ -69,10 +90,17 @@ test("a recent external fixture never hides an older report or links to a draft"
     await drawer.getByRole("link", { name: /查看战报/ }).click();
     await expect(page.locator(".report-standings small")).toHaveText(["待核对", "待核对", "待核对"]);
     await expect(page.locator(".report-standings strong")).toHaveText(["3", "—", "—"]);
+    const back = page.getByRole("link", { name: "返回球队首页" });
+    await expect(back).toHaveCSS("display", "flex");
+    await expect(back).toHaveCSS("min-height", "44px");
+    await page.reload();
+    await expect(back).toHaveCSS("display", "flex");
+    await expect(back).toHaveCSS("min-height", "44px");
+    await expect(back).toBeInViewport({ ratio: 1 });
     await page.getByRole("button", { name: "分享链接" }).click();
     const url = new URL(page.url());
     await expect(page.getByLabel("战报链接")).toHaveValue(url.origin + "/matchdays/" + archived.id + "/share");
-    await page.getByRole("link", { name: "返回球队首页" }).click();
+    await back.click();
     await expect(latest).toBeInViewport();
     await expect(page.getByRole("tabpanel", { name: "队内积分榜" })).toBeVisible();
     await expect(page.getByLabel("选择赛季", { exact: true })).toHaveValue(seasonId);

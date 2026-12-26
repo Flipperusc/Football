@@ -72,7 +72,8 @@ a {
   margin-inline: auto;
 }
 
-.public-page :is(a, button, select):focus-visible {
+.public-page :is(a, button, select):focus-visible,
+:is(.admin-layout, .admin-nav, .public-share-page) :is(a, button, summary):focus-visible {
   outline: 3px solid #1672dd;
   outline-offset: 2px;
 }

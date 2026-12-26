@@ -147,10 +147,6 @@ body:has(.admin-layout) .ant-modal .ant-modal-body { max-height: 70dvh; overflow
 body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-size: 18px; }
 .ant-popconfirm { max-width: min(440px, calc(100vw - 20px)); }
 .ant-popconfirm .ant-popconfirm-message-text { overflow-wrap: anywhere; }
-:is(.admin-layout, .admin-nav, .public-share-page) :is(a, button, summary):focus-visible {
-  outline: 3px solid #1672dd;
-  outline-offset: 2px;
-}
 
 /* Season and club totals */
 .metric-grid {

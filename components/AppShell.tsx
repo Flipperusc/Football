@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Drawer, Popover } from "antd";
 import { ClubIdentity, UpdateClubLogo } from "./ClubIdentity";
+import "@/app/admin.css";
 import { requestJson, type TeamSetting, AI_AVAILABILITY_EVENT, type AiAvailabilityEventDetail } from "@/lib/client-types";
 
 const navigation = [
@@ -57,7 +58,6 @@ export function AppShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = usePathname();
   const [logoUrl, setLogoUrl] = useState<string | null>();
-  const publicPage = pathname === "/" || /^\/matchdays\/[^/]+\/share$/.test(pathname);
   const [aiAvailable, setAiAvailable] = useState(aiConfigured);
 
   useEffect(() => {
@@ -74,17 +74,13 @@ export function AppShell({
 
   useEffect(() => {
     // The dashboard already loads settings together with the club totals.
-    if (publicPage || pathname === "/admin" || logoUrl !== undefined) return;
+    if (pathname === "/admin" || logoUrl !== undefined) return;
     let current = true;
     requestJson<TeamSetting>("/api/team-settings")
       .then((settings) => { if (current) setLogoUrl(settings.logoUrl ?? null); })
       .catch(() => { if (current) setLogoUrl(null); });
     return () => { current = false; };
-  }, [publicPage, pathname, logoUrl]);
-
-  if (publicPage) {
-    return <>{children}</>;
-  }
+  }, [pathname, logoUrl]);
 
   const active = navigation.flatMap(({ items }) => items)
     .find(({ href }) => pathname === href || pathname.startsWith(href + "/"));
