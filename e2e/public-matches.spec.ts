@@ -51,6 +51,7 @@ test("a recent external fixture never hides an older report or links to a draft"
     await page.goto("/?season=" + seasonId + "&ranking=internal-points#latest");
     const latest = page.locator("#latest");
     await expect(latest).toBeInViewport();
+    await expect(page.getByRole("link", { name: /查看最近比赛/ })).toHaveAttribute("href", "#latest");
     await expect(latest).toContainText("2 粒进球");
     await expect(latest).toContainText("1 人出勤");
     await expect(latest.getByRole("link")).toHaveCount(0);
@@ -81,6 +82,13 @@ test("a recent external fixture never hides an older report or links to a draft"
     await expect(entries.nth(0).getByRole("link")).toHaveCount(0);
     await entries.nth(1).locator("summary").click();
     await expect(entries.nth(1).getByRole("link")).toHaveAttribute("href", url.pathname + url.search);
+    await page.keyboard.press("Escape");
+    await db.matchDay.update({ where: { id: archived.id }, data: { date: new Date("2026-12-19") } });
+    await page.reload();
+    const shortcut = page.getByRole("link", { name: /查看最新战报/ });
+    await expect(shortcut).toHaveAttribute("href", url.pathname + url.search);
+    await expect(latest).toContainText("待核对");
+    await expect(latest).not.toContainText("第 1 名");
   } finally {
     await db.season.delete({ where: { id: seasonId } });
     await db.player.delete({ where: { id: player.id } });

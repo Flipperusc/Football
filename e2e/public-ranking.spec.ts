@@ -34,7 +34,14 @@ test("ranking links, profile positions and browser history agree on mobile", asy
   await expect(panel).toBeVisible();
   await expect(page.getByRole("button", { name: /队内场均进球，更多榜单/ })).toBeVisible();
   await expect(panel.locator(".public-rank-context").first()).toContainText("#2");
+  await page.getByRole("button", { name: "规则", exact: true }).click();
+  const currentRule = page.locator('.public-rules-nav [aria-current="page"]');
+  await expect(currentRule).toBeFocused();
+  await expect(currentRule).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
   await panel.locator(".public-ranking-row").first().click();
+  await expect(drawer).toHaveAccessibleName("队员2的球员档案");
   await expect(drawer.locator(".profile-totals small")).toHaveText(["第 2 名", "第 2 名", /第 \d+ 名/, "第 2 名"]);
   await page.goBack();
   await expect(drawer).toBeHidden();
@@ -51,6 +58,28 @@ test("ranking links, profile positions and browser history agree on mobile", asy
   await page.goto("/?season=unknown&ranking=unknown&player=unknown");
   await expect(page.getByRole("tabpanel", { name: "总射手榜" })).toBeVisible();
   await expect(page).toHaveURL(/\?season=1$/);
+});
+
+test("the homepage recovers from a network failure and loads the sign-in form on demand", async ({ page }) => {
+  let offline = true;
+  await page.route("**/api/public/overview*", route =>
+    offline ? route.abort("failed") : route.fulfill({ json: overview("0") }));
+  await page.goto("/?ranking=internal-points");
+  await expect(page.locator(".public-alert")).toContainText("请检查网络");
+  await expect(page.getByLabel("查找球员", { exact: true })).toBeDisabled();
+  offline = false;
+  await page.getByRole("button", { name: "重新加载" }).click();
+  await expect(page.getByRole("tabpanel", { name: "队内积分榜" })).toBeVisible();
+  await expect(page.getByLabel("查找球员", { exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "后台", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "管理员登录" });
+  await dialog.getByRole("button", { name: "进入后台" }).click();
+  await expect(dialog).toContainText("请输入管理员账号");
+  await expect(dialog).toContainText("请输入管理员密码");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.goto("/?admin=login_required");
+  await expect(dialog.getByLabel("管理员账号")).toBeVisible();
 });
 
 test("player spotlight shows the right kit, scope and expandable match events", async ({ page }, info) => {
@@ -159,7 +188,7 @@ test("public search prioritizes numbers and lets teammates recover from empty fi
   await expect(search).toHaveValue("");
   await expect(cards).toHaveCount(2);
   await page.locator(".public-roster-toolbar .ant-select-selector").click();
-  await page.locator(".ant-select-item-option").filter({ hasText: "门将" }).click();
+  await page.getByRole("option", { name: "门将" }).click();
   await expect(cards).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

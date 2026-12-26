@@ -156,13 +156,15 @@ export function TeamGallery({ photos }: { photos: TeamPhoto[] }) {
         )}
       </div>
       {photos.length ? (
-        <div className="public-gallery-grid">{photos.slice(0, previewLimit).map((photo, i) => tile(photo, i, true))}</div>
+        <div className="public-gallery-grid" data-count={Math.min(photos.length, previewLimit)}>
+          {photos.slice(0, previewLimit).map((photo, i) => tile(photo, i, true))}
+        </div>
       ) : (
         <div className="public-gallery-empty"><Images size={34} /><strong>球队精彩瞬间正在整理</strong><span>比赛、训练和聚会照片会展示在这里</span></div>
       )}
       <Modal title={"全部照片 · " + photos.length + " 张"} centered width={960} className="gallery-album"
         open={showAll} onCancel={() => setShowAll(false)} keyboard={false} footer={null} destroyOnClose>
-        <div className="gallery-album-grid">{photos.map((photo, i) => tile(photo, i, false))}</div>
+        {showAll && <div className="gallery-album-grid">{photos.map((photo, i) => tile(photo, i, false))}</div>}
       </Modal>
       <Modal rootClassName="gallery-viewer" width="100%" open={!!current} keyboard={false} footer={null} destroyOnClose
         onCancel={() => setPhotoId(undefined)}

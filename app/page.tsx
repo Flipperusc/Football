@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Segmented, Skeleton } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { AutoComplete, Button, Drawer, Dropdown, Empty, Input, Modal, Segmented, Skeleton } from "antd";
 import { PublicMatches } from "@/components/PublicMatches";
 import { PublicRoster } from "@/components/PublicRoster";
 import { PublicPlayerProfile } from "@/components/PublicPlayerProfile";
@@ -10,7 +11,7 @@ import "./player-profile.css";
 import "./matches.css";
 import {
   CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake,
-  LockKeyhole, Menu, RefreshCw, Search, Shield, Target, Trophy, UsersRound
+  Menu, RefreshCw, Search, Shield, Target, Trophy, UsersRound
 } from "lucide-react";
 import { RankingRulesModal } from "@/components/RankingRulesModal";
 import { PublicRankingTabs } from "@/components/PublicRankingTabs";
@@ -18,7 +19,7 @@ import { TeamGallery } from "@/components/TeamGallery";
 import { PublicPlayerAvatar } from "@/components/PublicPlayerAvatar";
 import { SeasonHonors } from "@/components/SeasonHonors";
 import type { Player, PlayerStats, Season, TeamPhoto, TeamSetting } from "@/lib/client-types";
-import { requestJson } from "@/lib/client-types";
+import { ApiRequestError, requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
 import { searchPublicPlayers } from "@/lib/player-search";
 import { getRankingRuleGroup } from "@/lib/ranking-rules";
@@ -27,7 +28,10 @@ import type { PlayerActivity } from "@/lib/stats/player-activity";
 import type { RankingScope } from "@/lib/stats/ranking-eligibility";
 import { publicReportLinks, type PublicMatchDaySummary } from "@/lib/public-matches";
 
-type LoginValues = { username: string; password: string };
+const PublicLoginForm = dynamic(() => import("@/components/PublicLoginForm"), {
+  loading: () => <div role="status">正在加载登录表单…</div>
+});
+
 type PublicOverview = {
   seasons: Season[];
   selectedSeasonId?: string;
@@ -40,6 +44,9 @@ type PublicOverview = {
 };
 type RankingDefinition = ReturnType<typeof buildPublicRanking<PlayerStats>>;
 
+const emptyOverview: PublicOverview = {
+  players: [], seasons: [], stats: [], photos: [], activities: [], matches: [], settings: {}
+};
 const TEAM_NAME = "灵眸GPU";
 const navigation = [
   { href: "#rankings", label: "赛季榜单" },
@@ -60,6 +67,21 @@ function syncUrl(seasonId: string | undefined, ranking: string, playerId?: strin
   if (push) window.history.pushState({ clubPlayer: true }, "", url);
   else window.history.replaceState(playerId && window.history.state?.clubPlayer ? { clubPlayer: true } : null, "", url);
 }
+
+function PitchMarkings() {
+  return (
+    <svg className="club-pitch" viewBox="0 0 560 216" preserveAspectRatio="xMidYMid slice"
+      fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <g transform="translate(32 -66) skewX(-13)">
+        <path d="M270 0v348M540 0v348M540 71h-85v206h85m0-150h-28v94h28M455 138a46 46 0 0 0 0 72" />
+        <circle cx="270" cy="174" r="47" />
+        <circle cx="270" cy="174" r="3" fill="currentColor" />
+        <circle cx="484" cy="174" r="3" fill="currentColor" />
+      </g>
+    </svg>
+  );
+}
+
 function ClubMark({ logoUrl }: { logoUrl: string }) {
   const [brokenLogo, setBrokenLogo] = useState("");
   return (
@@ -70,7 +92,6 @@ function ClubMark({ logoUrl }: { logoUrl: string }) {
     </span>
   );
 }
-
 
 function PlayerLookup({ players, ready, failed, onOpenPlayer }: {
   players: Player[];
@@ -174,28 +195,26 @@ function RankingBoard({
 }
 
 export default function PublicTeamPage() {
-  const router = useRouter();
-  const { message } = App.useApp();
   const [overview, setOverview] = useState<PublicOverview>();
   const seasonId = overview?.selectedSeasonId;
   const [pendingSeasonId, setPendingSeasonId] = useState<string>();
   const [failedSeasonId, setFailedSeasonId] = useState<string>();
   const loadVersion = useRef(0);
+  const loadedSeason = useRef<string | undefined>(undefined);
   const [activeRankingKey, setActiveRankingKey] = useState("all-goals");
   const [rankingExpanded, setRankingExpanded] = useState(false);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>();
   const [loginOpen, setLoginOpen] = useState(false);
   const [honorsOpen, setHonorsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [loginLoading, setLoginLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>();
   const [failedCovers, setFailedCovers] = useState<string[]>([]);
 
-  async function load(nextSeasonId?: string, initial = false) {
+  const load = useCallback(async (nextSeasonId?: string, initial = false) => {
     const version = ++loadVersion.current;
     const params = new URLSearchParams(window.location.search);
-    const querySeasonId = nextSeasonId ?? (initial ? params.get("season") ?? undefined : seasonId);
+    const querySeasonId = nextSeasonId ?? (initial ? params.get("season") ?? undefined : loadedSeason.current);
     setPendingSeasonId(querySeasonId);
     setLoading(true);
     setLoadError(undefined);
@@ -203,6 +222,7 @@ export default function PublicTeamPage() {
       const query = querySeasonId ? "?seasonId=" + encodeURIComponent(querySeasonId) : "";
       const data = await requestJson<PublicOverview>("/api/public/overview" + query);
       if (version !== loadVersion.current) return;
+      loadedSeason.current = data.selectedSeasonId;
       setOverview(data);
       setFailedCovers([]);
       const current = new URLSearchParams(window.location.search);
@@ -217,31 +237,14 @@ export default function PublicTeamPage() {
     } catch (error) {
       if (version !== loadVersion.current) return;
       setFailedSeasonId(querySeasonId);
-      setLoadError(error instanceof Error ? error.message : "加载球队数据失败");
+      setLoadError(error instanceof ApiRequestError ? error.message : "球队数据加载失败，请检查网络后再试。");
     } finally {
       if (version === loadVersion.current) {
         setPendingSeasonId(undefined);
         setLoading(false);
       }
     }
-  }
-
-  async function login(values: LoginValues) {
-    setLoginLoading(true);
-    try {
-      await requestJson<{ ok: boolean }>("/api/admin/login", {
-        method: "POST",
-        body: JSON.stringify(values)
-      });
-      message.success("登录成功");
-      setLoginOpen(false);
-      router.push("/admin");
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "登录失败");
-    } finally {
-      setLoginLoading(false);
-    }
-  }
+  }, []);
 
   useEffect(() => {
     void load(undefined, true);
@@ -252,11 +255,16 @@ export default function PublicTeamPage() {
       const params = new URLSearchParams(window.location.search);
       setSelectedPlayerId(params.get("player") ?? undefined);
       setActiveRankingKey(resolvePublicRanking(params.get("ranking")).rule.key);
+      const season = params.get("season");
+      if (season && season !== loadedSeason.current) void load(season);
     }
 
     window.addEventListener("popstate", restoreLocation);
-    return () => window.removeEventListener("popstate", restoreLocation);
-  }, []);
+    return () => {
+      window.removeEventListener("popstate", restoreLocation);
+      loadVersion.current++;
+    };
+  }, [load]);
 
   const ready = Boolean(overview);
   useEffect(() => {
@@ -266,12 +274,7 @@ export default function PublicTeamPage() {
     }
   }, [ready]);
 
-  const seasons = overview?.seasons ?? [];
-  const players = overview?.players ?? [];
-  const stats = overview?.stats ?? [];
-  const activities = overview?.activities ?? [];
-  const matchDays = overview?.matches ?? [];
-  const teamPhotos = overview?.photos ?? [];
+  const { seasons, players, stats, activities, matches: matchDays, photos: teamPhotos } = overview ?? emptyOverview;
   const cover = teamPhotos.find((photo) => photo.imageUrl && !failedCovers.includes(photo.imageUrl));
   const teamLogoUrl = getDisplayImageUrl(overview?.settings.logoUrl, "logo");
   const currentSeason = seasons.find((season) => season.id === seasonId);
@@ -279,6 +282,8 @@ export default function PublicTeamPage() {
     () => publicReportLinks(matchDays, seasonId, activeRankingKey),
     [matchDays, seasonId, activeRankingKey]
   );
+  const latest = matchDays[0];
+  const latestReport = latest && reportLinks.get(latest.id);
 
   const statsByPlayerId = useMemo(
     () => new Map(stats.map((item) => [item.playerId, item])),
@@ -351,6 +356,7 @@ export default function PublicTeamPage() {
               <CalendarDays size={17} aria-hidden="true" />
               <select
                 value={pendingSeasonId ?? seasonId ?? ""}
+                title={currentSeason?.name}
                 onChange={(event) => void load(event.target.value)}
                 aria-label="选择赛季"
                 disabled={!seasons.length}
@@ -360,6 +366,8 @@ export default function PublicTeamPage() {
                 {seasons.map((season) => (
                   <option key={season.id} value={season.id}>
                     {season.id === pendingSeasonId && season.id !== seasonId ? "切换中…" : season.name}
+                    {season.startDate && seasons.some(other => other.id !== season.id && other.name === season.name)
+                      ? " · " + season.startDate.slice(0, 10) : ""}
                   </option>
                 ))}
               </select>
@@ -395,8 +403,23 @@ export default function PublicTeamPage() {
               <img className="club-cover" fetchPriority="high" src={getDisplayImageUrl(cover.imageUrl, "cover")}
                 alt="" onError={() => setFailedCovers((prev) => [...prev, cover.imageUrl])} />
             </picture>
-          ) : null}
-          <h1>球队数据中心</h1>
+          ) : <PitchMarkings />}
+          <div className="club-intro">
+            <h1>球队数据中心</h1>
+            {currentSeason?.startDate && currentSeason.endDate && (
+              <p className="club-period">
+                {currentSeason.status === "ENDED" ? "赛季已结束" : "赛季进行中"}
+                <span>{currentSeason.startDate.slice(0, 10).replace(/-/g, ".")} – {currentSeason.endDate.slice(0, 10).replace(/-/g, ".")}</span>
+              </p>
+            )}
+            {latest && (
+              <Link href={latestReport ?? "#latest"} prefetch={false} className="club-quick-match">
+                <CalendarDays size={15} aria-hidden />
+                <time dateTime={latest.date.slice(0, 10)}>{latest.date.slice(5, 10).replace("-", ".")}</time>
+                {latestReport ? "查看最新战报" : "查看最近比赛"}<ChevronRight size={16} aria-hidden />
+              </Link>
+            )}
+          </div>
           <PlayerLookup players={players} ready={ready} failed={Boolean(loadError)} onOpenPlayer={openPlayer} />
         </section>
 
@@ -408,7 +431,7 @@ export default function PublicTeamPage() {
         ) : null}
 
         {!overview ? (
-          !loadError ? <div className="public-loading-shell"><Skeleton active paragraph={{ rows: 8 }} /></div> : null
+          !loadError ? <div className="public-loading-shell" role="status" aria-label="正在读取球队数据"><Skeleton active paragraph={{ rows: 8 }} /></div> : null
         ) : (
           <>
             <div className="club-dashboard">
@@ -416,6 +439,7 @@ export default function PublicTeamPage() {
                 <div className="club-ranking-controls">
                   <h2><Trophy />赛季榜单</h2>
                   <Segmented
+                    aria-label="选择榜单数据范围"
                     value={rankingScope}
                     options={[
                       { label: "总数据", value: "all" },
@@ -472,6 +496,7 @@ export default function PublicTeamPage() {
 
       <Drawer
         rootClassName="player-drawer"
+        aria-label={selectedPlayer ? selectedPlayer.name + "的球员档案" : "球员档案"}
         width="min(520px, 100vw)"
         open={Boolean(selectedPlayer)}
         onClose={closePlayer}
@@ -488,11 +513,7 @@ export default function PublicTeamPage() {
       <RankingRulesModal open={rulesOpen} initialScope={rankingScope} initialKey={activeRanking.key} onClose={() => setRulesOpen(false)} />
       <SeasonHonors open={honorsOpen} onClose={() => setHonorsOpen(false)} />
       <Modal title="管理员登录" open={loginOpen} footer={null} onCancel={() => setLoginOpen(false)} destroyOnClose>
-        <Form<LoginValues> layout="vertical" onFinish={login}>
-          <Form.Item name="username" label="管理员账号" rules={[{ required: true, message: "请输入管理员账号" }]}><Input autoComplete="username" /></Form.Item>
-          <Form.Item name="password" label="管理员密码" rules={[{ required: true, message: "请输入管理员密码" }]}><Input.Password autoComplete="current-password" /></Form.Item>
-          <Button block type="primary" htmlType="submit" icon={<LockKeyhole size={16} />} loading={loginLoading}>进入后台</Button>
-        </Form>
+        {loginOpen && <PublicLoginForm onSuccess={() => setLoginOpen(false)} />}
       </Modal>
     </main>
   );

@@ -21,6 +21,31 @@ async function swipe(page: Page, direction: "left" | "right") {
   await session.detach();
 }
 
+test("desktop photo previews fill every row with two to seven photos", async ({ page }) => {
+  const photos = Array.from({ length: 7 }, (_, i) => ({ id: "photo-" + i, imageUrl: "/icon.svg", caption: "比赛 " + i }));
+  let count = 2;
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: {
+    seasons: [], players: [], settings: {}, photos: photos.slice(0, count), matches: [], activities: [], stats: []
+  } }));
+  await page.setViewportSize({ width: 1366, height: 900 });
+  for (; count <= 7; count++) {
+    if (count === 2) await page.goto("/#gallery");
+    else await page.reload();
+    const gallery = page.locator(".public-gallery-grid");
+    await expect(gallery.locator(".public-gallery-item")).toHaveCount(count);
+    const filled = await gallery.evaluate(grid => {
+      const { top, bottom, left, right } = grid.getBoundingClientRect();
+      const tiles = Array.from(grid.children).map(el => el.getBoundingClientRect());
+      const middle = (top + bottom) / 2;
+      return [top + 5, middle + 8, bottom - 5].every(y => {
+        const row = tiles.filter(rect => rect.top <= y && rect.bottom >= y);
+        return row.length && Math.abs(row[0].left - left) < 1 && Math.abs(row[row.length - 1].right - right) < 1;
+      });
+    });
+    expect(filled, "gallery with " + count + " previews").toBe(true);
+  }
+});
+
 test("gallery works with zero, one, seven and eight photos without removing broken thumbnails", async ({ page }) => {
   const items = Array.from({ length: 8 }, (_, i) => ({
     id: "photo-" + i, caption: "训练 " + (i + 1), imageUrl: "/uploads/team-photos/" + i + ".png"

@@ -58,7 +58,7 @@ export function PublicRoster({ players, stats, onOpenPlayer }: {
       <div className="public-roster-toolbar">
         <Input prefix={<Search size={16} aria-hidden />} allowClear value={search} onChange={event => setSearch(event.target.value)}
           placeholder="搜索姓名、印名、号码或位置" aria-label="搜索球员" />
-        <Select value={position} onChange={setPosition} aria-label="按位置筛选球员"
+        <Select value={position} onChange={setPosition} virtual={false} aria-label="按位置筛选球员"
           options={[{ label: "全部位置", value: "all" }, ...positions.map(value => ({ label: value, value }))]} />
         <Segmented<"active" | "all"> value={mode} block aria-label="球员状态" onChange={setMode}
           options={[{ label: "活跃", value: "active" }, { label: "全部", value: "all" }]} />

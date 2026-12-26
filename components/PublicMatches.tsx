@@ -41,7 +41,7 @@ function MatchHistory({ matches, reportLinks, seasonName }: MatchProps) {
           ]} />
       </div>
       {visible.length ? (
-        <ol className="history-list" aria-label="已确认比赛">
+        <ol key={scope} className="history-list" aria-label="已确认比赛">
           {visible.map(match => {
             const href = reportLinks.get(match.id);
             const content = (
@@ -121,7 +121,7 @@ export function PublicMatches(props: MatchProps) {
         </>
       ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本赛季还没有已确认比赛" />}
       {matches.length > 1 && (
-        <Drawer title="赛季比赛" rootClassName="match-history" width="min(500px, 100vw)"
+        <Drawer title="赛季比赛" aria-label="赛季比赛" rootClassName="match-history" width="min(500px, 100vw)"
           open={open} onClose={() => setOpen(false)} destroyOnClose>
           <MatchHistory {...props} />
         </Drawer>

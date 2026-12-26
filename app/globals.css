@@ -175,7 +175,7 @@ a {
 
 .public-page:not(:has(section:target)) .public-nav a:first-child,
 .public-page:has(#rankings:target) a[href="#rankings"],
-.public-page:has(#latest:target) a[href="#latest"],
+.public-page:has(#latest:target) .public-nav a[href="#latest"],
 .public-page:has(#gallery:target) a[href="#gallery"],
 .public-page:has(#players:target) a[href="#players"] {
   color: var(--public-blue);
@@ -408,12 +408,12 @@ a {
   position: relative;
   margin-block: var(--home-gap);
   border-radius: 16px;
-  padding: 36px 40px;
+  padding: 28px 40px;
   min-height: 216px;
   display: grid;
   align-content: center;
   justify-items: start;
-  gap: 20px;
+  gap: 16px;
   background: linear-gradient(110deg, #061d4c 20%, #0b3b91 70%, #155eef);
   color: white;
 }
@@ -436,6 +436,30 @@ a {
   object-fit: cover;
   object-position: 50% 70%;
 }
+
+.club-pitch {
+  position: absolute;
+  z-index: -2;
+  inset: 0 0 0 auto;
+  width: 58%;
+  height: 100%;
+  color: #a4d2ff;
+  opacity: 0.3;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.club-period {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  color: #dfedff;
+  font-weight: 600;
+  line-height: 20px;
+}
+.club-period span { color: #bad6ff; font-weight: 500; }
+.club-quick-match { display: none; }
 
 .club-banner::before {
   content: "";
@@ -1114,6 +1138,24 @@ a {
   grid-row: span 2;
 }
 
+/* Keep the final row filled even when the season has only a few public photos. */
+@media (min-width: 621px) {
+  .public-gallery-grid[data-count="2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: clamp(200px, 27vw, 340px);
+  }
+  .public-gallery-grid[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .public-gallery-grid:is([data-count="2"], [data-count="6"]) .public-gallery-featured {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .public-gallery-grid[data-count="3"] > div,
+  .public-gallery-grid[data-count="4"] > div:nth-child(2),
+  .public-gallery-grid[data-count="7"] > div:nth-last-child(-n + 2) {
+    grid-column: span 2;
+  }
+}
+
 .public-gallery-item img {
   width: 100%;
   height: 100%;
@@ -1125,6 +1167,12 @@ a {
 
 .gallery-thumbnail:hover img {
   transform: scale(1.035);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-gallery-item .gallery-thumbnail img,
+  .public-page .public-ranking-row,
+  .public-page .public-player-card { transition: none; transform: none; }
 }
 
 .public-gallery-shade {
@@ -1491,6 +1539,7 @@ a {
 }
 
 .public-rules-nav {
+  position: relative;
   border-right: 1px solid #dce5f1;
   padding: 14px;
   display: flex;
@@ -1601,7 +1650,7 @@ a {
   .club-ranking-controls .ant-segmented-item-label { padding-inline: 12px; }
   .club-banner {
     min-height: 174px;
-    padding: 28px;
+    padding: 18px 28px;
   }
   .club-banner .club-lookup { width: min(320px, 100%); }
   .public-roster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1658,12 +1707,29 @@ a {
 
   .club-banner {
     border-radius: 0;
-    padding: 32px var(--home-gutter) 16px;
+    padding: 20px var(--home-gutter) 16px;
     margin: 0 calc(-1 * var(--home-gutter)) var(--home-gap);
     min-height: 164px;
-    gap: 40px;
+    gap: 8px;
   }
 
+  .club-intro { min-height: 74px; display: grid; align-content: center; }
+  .club-period { display: none; }
+  .club-pitch { height: 116px; width: 60%; }
+  .club-quick-match {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: 6px;
+    min-height: 44px;
+    font-size: 13px;
+    color: #fff;
+    font-weight: 600;
+    text-shadow: 0 1px 3px #041435;
+  }
+  .club-quick-match time { color: #d5e6ff; font-weight: 500; }
+  .public-page .club-quick-match:focus-visible { outline-color: white; }
+  .club-quick-match:hover { color: white; text-decoration: underline; text-underline-offset: 3px; }
   .club-banner h1 { font-size: 25px; gap: 10px; }
   .club-banner h1::after { width: 6px; box-shadow: 9px 0 #b2e750; }
   .club-cover { width: 64%; height: 112px; object-position: 50% 68%; }
@@ -1698,6 +1764,7 @@ a {
   .public-rank-identity { display: grid; min-width: 0; gap: 2px; line-height: 1.25; }
   .public-rank-context { gap: 2px 6px; font-size: 12px; }
   .public-rank-context:empty { display: none; }
+  .public-rank-context > span + span::before { content: "·"; margin-right: 6px; }
   .public-rank-context > span + span .rank-attendance { display: none; }
   .public-ranking-list { margin-top: 12px; }
   .public-ranking-row {

@@ -45,8 +45,8 @@ export function PublicPlayerAvatar({ player, className, showJersey, priority }: 
   showJersey?: boolean;
   priority?: boolean;
 }) {
-  const { ref, ready } = useNearViewport<HTMLSpanElement>(priority);
   const src = getDisplayImageUrl(player.avatarUrl, showJersey ? "portrait" : "avatar");
+  const { ref, ready } = useNearViewport<HTMLSpanElement>(priority || !src);
   const [failedSrc, setFailedSrc] = useState("");
   return (
     <span ref={ref} className={className} style={avatarStyle(player.name)}>
