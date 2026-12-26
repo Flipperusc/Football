@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { apiErrorResponse } from "@/lib/server/api-error";
 import { loadSeasonStats } from "@/lib/server/stats";
 import { buildPlayerActivities } from "@/lib/stats/player-activity";
+import { hasConfirmedTeamRanks } from "@/lib/stats/match-poster";
 
 export const dynamic = "force-dynamic";
 
@@ -55,26 +56,31 @@ export async function GET(request: Request) {
 
     const matches = (seasonData?.matchDays ?? [])
       .slice()
-      .sort((a, b) => b.date.getTime() - a.date.getTime())
-      .map((matchDay) => ({
-        id: matchDay.id,
-        date: matchDay.date,
-        type: matchDay.type,
-        internalFormat: matchDay.internalFormat,
-        confirmedAt: matchDay.confirmedAt,
-        goalCount: matchDay.goalEvents.reduce((sum, event) => sum + event.count, 0),
-        playerCount: matchDay.assignments.length,
-        teamResults: matchDay.teamResults
-          .filter((result) => result.teamColor !== "EXTERNAL")
-          .map((result) => ({
-            teamColor: result.teamColor,
-            matchPoints: result.matchPoints,
-            goalsFor: result.goalsFor,
-            goalsAgainst: result.goalsAgainst,
-            goalDifference: result.goalDifference,
-            rank: result.rank
-          }))
-      }));
+      .sort((a, b) => b.date.getTime() - a.date.getTime() ||
+        (b.confirmedAt?.getTime() ?? 0) - (a.confirmedAt?.getTime() ?? 0) || a.id.localeCompare(b.id))
+      .map((matchDay) => {
+        const ranked = matchDay.type === "INTERNAL" && hasConfirmedTeamRanks(matchDay);
+        return {
+          id: matchDay.id,
+          date: matchDay.date,
+          type: matchDay.type,
+          internalFormat: matchDay.internalFormat,
+          confirmedAt: matchDay.confirmedAt,
+          hasReport: matchDay.type === "INTERNAL" && matchDay.internalGames.length > 0,
+          goalCount: matchDay.goalEvents.reduce((sum, event) => sum + event.count, 0),
+          playerCount: matchDay.assignments.length,
+          teamResults: matchDay.teamResults
+            .filter((result) => result.teamColor !== "EXTERNAL")
+            .map((result) => ({
+              teamColor: result.teamColor,
+              matchPoints: result.matchPoints,
+              goalsFor: result.goalsFor,
+              goalsAgainst: result.goalsAgainst,
+              goalDifference: result.goalDifference,
+              rank: ranked ? result.rank : null
+            }))
+        };
+      });
 
     const activities = buildPlayerActivities(seasonData?.matchDays ?? [], adjustments);
 

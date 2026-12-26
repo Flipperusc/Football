@@ -7,8 +7,7 @@ import { Download, RefreshCw, Share2 } from "lucide-react";
 import { TeamKit } from "@/components/ClubIdentity";
 import { MatchPoster } from "@/components/MatchPoster";
 import type { MatchPosterSummary } from "@/lib/stats/match-poster";
-import { toPng } from "html-to-image";
-import { requestJson } from "@/lib/client-types";
+import { ApiRequestError, requestJson } from "@/lib/client-types";
 import type { StoredGoalAttribution } from "@/lib/match-events";
 import { shareEventText } from "@/lib/stats/share-events";
 import {
@@ -104,23 +103,35 @@ export default function MatchDaySharePage() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [loadError, setLoadError] = useState<string>();
+  const [manualLink, setManualLink] = useState("");
+  const request = useRef<AbortController | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
+    setManualLink("");
     try {
       setLoadError(undefined);
-      setMatchDay(await requestJson<ShareMatchDay>("/api/public/matchdays/" + params.id));
+      const result = await requestJson<ShareMatchDay>("/api/public/matchdays/" + encodeURIComponent(params.id), {
+        signal: controller.signal
+      });
+      if (!controller.signal.aborted) setMatchDay(result);
     } catch (error) {
+      if (controller.signal.aborted) return;
       setMatchDay(undefined);
-      setLoadError(error instanceof Error ? error.message : "加载赛后战报失败");
+      setLoadError(error instanceof ApiRequestError && error.status === 404
+        ? error.message : "暂时无法加载赛后战报，请检查网络后刷新。");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }
+  }, [params.id]);
 
   useEffect(() => {
     void load();
-  }, [params.id]);
+    return () => request.current?.abort();
+  }, [load]);
 
   const internalFormat = normalizeInternalFormat(matchDay?.internalFormat);
   const teams = getInternalTeams(internalFormat);
@@ -156,6 +167,7 @@ export default function MatchDaySharePage() {
       const exportHeight = Math.ceil(
         Math.max(card.scrollHeight, card.getBoundingClientRect().height)
       );
+      const { toPng } = await import("html-to-image");
       const image = await toPng(card, {
         backgroundColor: "#ffffff",
         cacheBust: true,
@@ -192,19 +204,26 @@ export default function MatchDaySharePage() {
 
   async function shareLink() {
     if (!matchDay) return;
+    const url = window.location.origin + window.location.pathname;
     const payload = {
       title: `灵眸GPU ${matchLabel}赛后战报`,
       text: matchDay.date.slice(0, 10) + ` ${matchLabel}结果`,
-      url: window.location.href
+      url
     };
-    try {
-      if (navigator.share) await navigator.share(payload);
-      else {
-        await navigator.clipboard.writeText(window.location.href);
-        message.success("分享链接已复制");
+    setManualLink("");
+    if (navigator.share) {
+      try {
+        await navigator.share(payload);
+        return;
+      } catch (error) {
+        if ((error as Error).name === "AbortError") return;
       }
-    } catch (error) {
-      if ((error as Error).name !== "AbortError") message.error("分享失败，请稍后重试");
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      message.success("分享链接已复制");
+    } catch {
+      setManualLink(url);
     }
   }
 
@@ -224,6 +243,11 @@ export default function MatchDaySharePage() {
         </div>
       </div>
 
+      {manualLink && <label className="report-copy">
+        浏览器无法自动复制，请选中下方链接复制分享
+        <input readOnly value={manualLink} aria-label="战报链接" onFocus={event => event.currentTarget.select()} />
+      </label>}
+
       {loadError ? <Alert type="error" showIcon message="无法查看战报" description={loadError} /> :
         loading ? <div className="report-empty"><Spin /></div> :
         !reportReady || !matchDay ? (
@@ -242,12 +266,14 @@ export default function MatchDaySharePage() {
                 <div className="report-standings">
                   <h3>比赛积分</h3>
                   <div>
-                    {teams.map((team) => (
-                      <div data-team={team} key={team}>
+                    {teams.map(team => {
+                      const rank = matchDay.poster?.standings.find(row => row.teamColor === team)?.rank;
+                      return <div data-team={team} key={team}>
                         <TeamKit team={team} />
-                        <strong>{resultPoints.get(team) ?? 0}</strong>
-                      </div>
-                    ))}
+                        <strong>{resultPoints.get(team) ?? "—"}</strong>
+                        <small>{rank ? "第 " + rank + " 名" : "待核对"}</small>
+                      </div>;
+                    })}
                   </div>
                 </div>
                 {matchDay.internalGames.map((game) => <SectionReport match={matchDay} game={game} key={game.id} />)}
@@ -293,8 +319,8 @@ export default function MatchDaySharePage() {
                       <tr className="share-points-row">
                         <th scope="row">积分</th>
                         {teams.map((team) => {
-                          const points = resultPoints.get(team) ?? 0;
-                          return <td colSpan={4} key={team} className={points === leaderPoints ? "share-leading-points" : undefined}>{points}</td>;
+                          const points = resultPoints.get(team);
+                          return <td colSpan={4} key={team} className={points === leaderPoints ? "share-leading-points" : undefined}>{points ?? "—"}</td>;
                         })}
                       </tr>
                     </tbody>

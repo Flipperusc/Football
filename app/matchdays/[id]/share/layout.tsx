@@ -1,7 +1,6 @@
 import { Suspense, type ReactNode } from "react";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { ClubIdentity } from "@/components/ClubIdentity";
+import { ReportHomeLink } from "./ReportHomeLink";
 import { prisma } from "@/lib/prisma";
 
 async function ReportIdentity() {
@@ -19,7 +18,7 @@ export default function ReportLayout({ children }: { children: ReactNode }) {
       <header className="report-bar">
         <div className="report-width">
           <Suspense fallback={<ClubIdentity />}><ReportIdentity /></Suspense>
-          <Link className="row-link" href="/"><ArrowLeft size={16} />返回球队首页</Link>
+          <Suspense><ReportHomeLink /></Suspense>
         </div>
       </header>
       {children}

@@ -181,6 +181,19 @@
 .profile-activity ul { margin: 0 0 12px; padding: 8px 12px; background: #f3f7fe; border-radius: 10px; }
 .profile-activity li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; color: #42597b; font-size: 13px; }
 .profile-activity li b { max-width: 45%; flex: none; color: #102344; text-align: right; }
+.profile-activity time { white-space: nowrap; }
+.activity-report {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 44px;
+  width: fit-content;
+  margin: -10px 0 4px auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+.activity-report:hover { text-decoration: underline; text-underline-offset: 4px; }
 @media (max-width: 359px) {
   .profile-extra { font-size: 12px; }
   .profile-extra div { flex-direction: column-reverse; align-items: center; }

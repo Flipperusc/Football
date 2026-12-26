@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { PublicMatches } from "@/components/PublicMatches";
 import { useRouter } from "next/navigation";
 import { App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Segmented, Select, Skeleton } from "antd";
 import { PublicPlayerProfile } from "@/components/PublicPlayerProfile";
 import "./player-profile.css";
+import "./matches.css";
 import {
-  ArrowRight, CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake,
-  LockKeyhole, Menu, RefreshCw, Search, Shield, Shirt, Target, Trophy, UsersRound
+  CalendarCheck2, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ChevronUp, CircleHelp, Handshake,
+  LockKeyhole, Menu, RefreshCw, Search, Shield, Target, Trophy, UsersRound
 } from "lucide-react";
 import { RankingRulesModal } from "@/components/RankingRulesModal";
 import { PublicRankingTabs } from "@/components/PublicRankingTabs";
@@ -23,32 +24,9 @@ import { getRankingRuleGroup } from "@/lib/ranking-rules";
 import { buildPublicRanking, getPlayerRankLabels, resolvePublicRanking } from "@/lib/stats/public-rankings";
 import type { PlayerActivity } from "@/lib/stats/player-activity";
 import type { RankingScope } from "@/lib/stats/ranking-eligibility";
-import {
-  getInternalMatchLabel,
-  normalizeInternalFormat,
-  type InternalFormat,
-  type InternalTeamColor
-} from "@/lib/internal-match";
+import { publicReportLinks, type PublicMatchDaySummary } from "@/lib/public-matches";
 
 type LoginValues = { username: string; password: string };
-type TeamResultSummary = {
-  teamColor: InternalTeamColor;
-  matchPoints: number;
-  goalsFor: number;
-  goalsAgainst: number;
-  goalDifference: number;
-  rank?: number | null;
-};
-type PublicMatchDaySummary = {
-  id: string;
-  date: string;
-  type: "INTERNAL" | "EXTERNAL";
-  internalFormat?: InternalFormat;
-  confirmedAt?: string | null;
-  goalCount: number;
-  playerCount: number;
-  teamResults: TeamResultSummary[];
-};
 type PublicOverview = {
   seasons: Season[];
   selectedSeasonId?: string;
@@ -69,9 +47,6 @@ const navigation = [
   { href: "#gallery", label: "球队风采" },
   { href: "#players", label: "球员阵容" }
 ];
-const teamLabels: Record<TeamResultSummary["teamColor"], string> = {
-  RED: "红队", GREEN: "绿队", BLUE: "蓝队", WHITE: "白队"
-};
 
 function syncUrl(seasonId: string | undefined, ranking: string, playerId?: string, push = false) {
   const url = new URL(window.location.href);
@@ -84,11 +59,6 @@ function syncUrl(seasonId: string | undefined, ranking: string, playerId?: strin
   url.searchParams.delete("admin");
   if (push) window.history.pushState({ clubPlayer: true }, "", url);
   else window.history.replaceState(playerId && window.history.state?.clubPlayer ? { clubPlayer: true } : null, "", url);
-}
-function formatMatchDate(value: string) {
-  const date = new Date(value);
-  return date.toLocaleDateString("zh-CN", { month: "long", day: "numeric" }) + " " +
-    date.toLocaleDateString("zh-CN", { weekday: "short" });
 }
 function ClubMark({ logoUrl }: { logoUrl: string }) {
   const [brokenLogo, setBrokenLogo] = useState("");
@@ -202,44 +172,6 @@ function RankingBoard({
   );
 }
 
-function LatestMatch({ match }: { match?: PublicMatchDaySummary }) {
-  return (
-    <section className="club-panel club-latest" id="latest">
-      <h2><CalendarDays />最近比赛</h2>
-      {match ? (
-        <>
-          <div className="club-match-meta">
-            <time dateTime={match.date.slice(0, 10)}>{formatMatchDate(match.date)}</time>
-            <span>{match.type === "INTERNAL" ? getInternalMatchLabel(normalizeInternalFormat(match.internalFormat)) : "队外赛"}</span>
-          </div>
-          {match.type === "INTERNAL" ? (
-            <>
-              <ol className="club-results">
-                {[...match.teamResults].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).map((result) => (
-                  <li key={result.teamColor} className={"kit-" + result.teamColor.toLowerCase()}>
-                    <Shirt size={38} strokeWidth={1.4} aria-hidden="true" />
-                    <span>{teamLabels[result.teamColor]}</span>
-                    <strong>{result.matchPoints}<small>分</small></strong>
-                    {result.rank ? <span>第 {result.rank} 名</span> : null}
-                  </li>
-                ))}
-              </ol>
-              <Link className="club-match-link" href={"/matchdays/" + match.id + "/share"}>
-                查看赛后战报 <ArrowRight size={17} />
-              </Link>
-            </>
-          ) : (
-            <div className="club-external">
-              <span><strong>{match.goalCount}</strong> 粒进球</span>
-              <span><strong>{match.playerCount}</strong> 人出勤</span>
-            </div>
-          )}
-        </>
-      ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本赛季还没有已确认比赛" />}
-    </section>
-  );
-}
-
 export default function PublicTeamPage() {
   const router = useRouter();
   const { message } = App.useApp();
@@ -346,7 +278,10 @@ export default function PublicTeamPage() {
   const cover = teamPhotos.find((photo) => photo.imageUrl && !failedCovers.includes(photo.imageUrl));
   const teamLogoUrl = getDisplayImageUrl(overview?.settings.logoUrl, "logo");
   const currentSeason = seasons.find((season) => season.id === seasonId);
-  const latestMatch = matchDays[0];
+  const reportLinks = useMemo(
+    () => publicReportLinks(matchDays, seasonId, activeRankingKey),
+    [matchDays, seasonId, activeRankingKey]
+  );
 
   const statsByPlayerId = useMemo(
     () => new Map(stats.map((item) => [item.playerId, item])),
@@ -549,7 +484,7 @@ export default function PublicTeamPage() {
               </section>
 
               <aside className="club-sidebar">
-                <LatestMatch match={latestMatch} />
+                <PublicMatches key={seasonId} matches={matchDays} reportLinks={reportLinks} seasonName={currentSeason?.name} />
                 <section className="club-panel club-summary">
                   <h2><ChartNoAxesColumn />赛季概览</h2>
                   <dl>
@@ -627,7 +562,7 @@ export default function PublicTeamPage() {
         </div>}
       >
         {selectedPlayer && <PublicPlayerProfile key={selectedPlayer.id} player={selectedPlayer}
-          stats={selectedStats} activities={selectedActivities} rankLabels={rankLabels} />}
+          stats={selectedStats} activities={selectedActivities} rankLabels={rankLabels} reportLinks={reportLinks} />}
       </Drawer>
 
       <RankingRulesModal open={rulesOpen} initialScope={rankingScope} initialKey={activeRanking.key} onClose={() => setRulesOpen(false)} />
