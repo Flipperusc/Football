@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { apiErrorResponse } from "@/lib/server/api-error";
 import { buildMatchPosterSummary } from "@/lib/stats/match-poster";
 
 export const dynamic = "force-dynamic";
@@ -74,7 +73,7 @@ export async function GET(_: Request, { params: routeParams }: { params: Promise
       ...report,
       poster: { ...buildMatchPosterSummary({ ...report, awards }), logoUrl: settings?.logoUrl ?? null }
     });
-  } catch (error) {
-    return apiErrorResponse(error, "获取公开赛后战报失败");
+  } catch {
+    return NextResponse.json({ message: "暂时无法获取赛后战报，请稍后重试。" }, { status: 503 });
   }
 }
