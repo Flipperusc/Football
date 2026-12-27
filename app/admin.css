@@ -114,6 +114,24 @@
 .roster-filters .ant-select { flex: 0 0 125px; }
 .roster-filters .muted { margin-left: auto; }
 .seasons-list .row-link svg { flex: none; }
+.form-grid.adjustment-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.adjustment-fields .ant-form-item { min-width: 0; }
+.adjustment-preview:focus-visible { outline: 2px solid #1156cd; outline-offset: 2px; }
+.adjustment-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  background: #edf4ff;
+  color: #19375e;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.adjustment-preview strong { margin-inline-start: 4px; font-size: 19px; color: #0c4fba; }
+.adjustment-preview .muted { margin-left: auto; color: #425b7b; }
+.adjustment-preview + .ant-alert, .adjustment-preview ~ .ant-form-item, .adjustment-history { margin-top: 16px; }
+.adjustment-history .ant-table-cell { overflow-wrap: anywhere; }
 .action-link {
   display: inline-flex;
   border: 1px solid #ccd7e6;
@@ -458,6 +476,14 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
   .roster-filters :is(.ant-select, .ant-input-affix-wrapper) { min-height: 44px; }
   .roster-filters .ant-select { flex: 1 0 112px; }
   .roster-filters .muted { margin-left: 0; }
+  .roster-filters:has(.ant-select + .ant-select) .ant-input-affix-wrapper { flex-basis: 100%; max-width: none; }
+  .form-grid.adjustment-fields { gap: 0 10px; }
+  .adjustment-fields .ant-form-item { margin-bottom: 14px; }
+  .adjustment-fields :is(.ant-select, .ant-input-number-input) { min-height: 40px; }
+  .adjustment-preview ~ .ant-btn { min-height: 44px; width: 100%; }
+  .adjustment-preview > span:first-child { flex-basis: 100%; font-weight: 600; }
+  .adjustment-preview .muted { flex-basis: 100%; margin: 0; }
+  .adjustment-history .ant-table-tbody .ant-table-row .ant-table-cell { border: 0; padding: 2px 0; }
   .board-player { padding-block: 6px; }
   .admin-content .ant-table .ant-table-cell { padding-inline: 12px; }
   .metric-grid { grid-auto-flow: row; grid-template-columns: 1fr 1fr; gap: 18px 0; }

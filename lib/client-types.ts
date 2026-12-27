@@ -1,4 +1,5 @@
 import type { PlayerSeasonStats } from "@/lib/stats/types";
+import type { StatAdjustmentMetric, StatAdjustmentOperation } from "@/lib/stat-adjustments";
 
 export type Player = {
   id: string;
@@ -73,19 +74,18 @@ export type PlayerStatAdjustment = {
   id: string;
   playerId: string;
   seasonId: string;
-  metric:
-    | "INTERNAL_GOALS"
-    | "INTERNAL_ASSISTS"
-    | "INTERNAL_APPEARANCES"
-    | "INTERNAL_SEASON_POINTS"
-    | "EXTERNAL_GOALS"
-    | "EXTERNAL_ASSISTS"
-    | "EXTERNAL_APPEARANCES";
-  operation: "SET" | "ADJUST";
+  metric: StatAdjustmentMetric;
+  operation: StatAdjustmentOperation;
   value: number;
   reason: string;
   createdAt: string;
   season?: Season;
+};
+
+export type AdjustmentPreview = {
+  seasonId: string;
+  stats: PlayerStats;
+  history: PlayerStatAdjustment[];
 };
 
 export type TeamPhoto = {

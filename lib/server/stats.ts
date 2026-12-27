@@ -4,21 +4,16 @@ import { buildSeasonHonors } from "@/lib/stats/season-honors";
 import { buildPlayerActivities } from "@/lib/stats/player-activity";
 import { calculateSeasonPlayerStats, seasonTotals } from "@/lib/stats/calculate";
 import { buildSeasonRankings } from "@/lib/stats/season-rankings";
+import { adjustedValue, adjustmentFields } from "@/lib/stat-adjustments";
 import { isBestDefenderAwardName } from "@/lib/stats/awards";
 import type { PlayerPointInput, PlayerSeasonStats } from "@/lib/stats/types";
 
 type StatAdjustment = Pick<PlayerStatAdjustment, "playerId" | "metric" | "operation" | "value">;
 type StatPlayer = Pick<Player, "id" | "name" | "position" | "jerseyNumber" | "avatarUrl">;
 
-const metricFieldMap = {
-  INTERNAL_GOALS: "internalGoals",
-  INTERNAL_ASSISTS: "internalAssists",
-  INTERNAL_APPEARANCES: "internalAppearances",
-  INTERNAL_SEASON_POINTS: "internalSeasonPoints",
-  EXTERNAL_GOALS: "externalGoals",
-  EXTERNAL_ASSISTS: "externalAssists",
-  EXTERNAL_APPEARANCES: "externalAppearances"
-} as const satisfies Record<StatAdjustment["metric"], keyof PlayerSeasonStats>;
+const adjustmentOrder = [
+  { createdAt: "asc" }, { id: "asc" }
+] satisfies Prisma.PlayerStatAdjustmentOrderByWithRelationInput[];
 
 function applyStatAdjustments(playerStats: PlayerSeasonStats[], adjustments: StatAdjustment[]) {
   if (!adjustments.length) return playerStats;
@@ -28,8 +23,8 @@ function applyStatAdjustments(playerStats: PlayerSeasonStats[], adjustments: Sta
     const original = rows.get(playerId);
     if (!original) continue;
     const row = corrected.get(playerId) ?? { ...original };
-    const field = metricFieldMap[metric];
-    row[field] = operation === "SET" ? value : row[field] + value;
+    const field = adjustmentFields[metric];
+    row[field] = adjustedValue(row[field], operation, value);
     corrected.set(playerId, row);
   }
   return playerStats.map((row) => {
@@ -63,7 +58,7 @@ function loadAdjustments(db: Prisma.TransactionClient, seasonId: string, playerI
   return db.playerStatAdjustment.findMany({
     where: { seasonId, playerId },
     select: { playerId: true, metric: true, operation: true, value: true },
-    orderBy: { createdAt: "asc" }
+    orderBy: adjustmentOrder
   });
 }
 
@@ -113,7 +108,7 @@ export async function loadPublicSeasonStats(seasonId: string, players: StatPlaye
     prisma.playerStatAdjustment.findMany({
       where: { seasonId },
       select: { id: true, playerId: true, metric: true, operation: true, value: true, createdAt: true },
-      orderBy: { createdAt: "asc" }
+      orderBy: adjustmentOrder
     })
   ]);
   return {
@@ -210,7 +205,7 @@ export async function loadSeasonStats(seasonId: string) {
   return { season, matchDays, playerStats, rankings: buildSeasonRankings(playerStats) };
 }
 
-async function loadPlayerMatches(seasonId: string, playerId: string, summary: boolean) {
+function playerRecords(seasonId: string, playerId: string) {
   const eventFilter = { OR: [{ scorerId: playerId }, { assistPlayerId: playerId }] };
   const where = {
     seasonId,
@@ -222,24 +217,54 @@ async function loadPlayerMatches(seasonId: string, playerId: string, summary: bo
       { awards: { some: { playerId } } }
     ]
   };
-  const orderBy = { date: "desc" } as const;
+  const select = {
+    ...statMatchSelect,
+    assignments: { ...statMatchSelect.assignments, where: { playerId } },
+    goalEvents: { ...statMatchSelect.goalEvents, where: eventFilter },
+    playerPoints: { ...statMatchSelect.playerPoints, where: { playerId } },
+    awards: { ...statMatchSelect.awards, where: { playerId } }
+  } satisfies Prisma.MatchDaySelect;
+  return { where, select };
+}
+
+// The editor and its guarded write both use the same confirmed events and correction order.
+export async function loadAdjustmentPreview(db: Prisma.TransactionClient, seasonId: string, playerId: string) {
+  const { where, select } = playerRecords(seasonId, playerId);
+  const [player, season] = await Promise.all([
+    db.player.findUnique({
+      where: { id: playerId },
+      select: { id: true, name: true, position: true, jerseyNumber: true, avatarUrl: true }
+    }),
+    db.season.findUnique({
+      where: { id: seasonId },
+      select: {
+        matchDays: { where: { ...where, parseStatus: "CONFIRMED" }, select },
+        statAdjustments: { where: { playerId }, orderBy: adjustmentOrder }
+      }
+    })
+  ]);
+  if (!player || !season) return null;
+  const [stats] = assemblePlayerStats([player], season.matchDays, season.statAdjustments, "all");
+  return { seasonId, stats, history: [...season.statAdjustments].reverse() };
+}
+
+async function loadPlayerMatches(seasonId: string, playerId: string, summary: boolean) {
+  const { where, select } = playerRecords(seasonId, playerId);
+  const orderBy = [{ date: "desc" }, { id: "asc" }] satisfies Prisma.MatchDayOrderByWithRelationInput[];
   if (summary) {
     return prisma.matchDay.findMany({
       where, orderBy,
       select: {
-        ...statMatchSelect, date: true, internalFormat: true, parseStatus: true,
-        assignments: { ...statMatchSelect.assignments, where: { playerId } },
+        ...select, date: true, internalFormat: true, parseStatus: true,
         goalEvents: {
-          where: eventFilter,
+          where: select.goalEvents.where,
           select: {
-            ...statMatchSelect.goalEvents.select,
+            ...select.goalEvents.select,
             id: true, teamColor: true, scorerRosterTeam: true, assistRosterTeam: true,
             scorerIsGuest: true, assistIsGuest: true,
             internalGame: { select: { sectionNo: true, teamA: true, teamB: true } }
           }
-        },
-        playerPoints: { ...statMatchSelect.playerPoints, where: { playerId } },
-        awards: { ...statMatchSelect.awards, where: { playerId } }
+        }
       }
     });
   }
@@ -248,7 +273,7 @@ async function loadPlayerMatches(seasonId: string, playerId: string, summary: bo
     include: {
       assignments: { where: { playerId } },
       goalEvents: {
-        where: eventFilter,
+        where: select.goalEvents.where,
         include: { scorer: true, assistPlayer: true, internalGame: true }
       },
       playerPoints: { where: { playerId } },

@@ -80,10 +80,11 @@ export const aliasCreateSchema = z.object({
 });
 
 export const playerStatAdjustmentCreateSchema = z.object({
-  seasonId: z.string().min(1),
+  seasonId: z.string().min(1).max(128),
   metric: statAdjustmentMetricSchema,
   operation: statAdjustmentOperationSchema.default("ADJUST"),
-  value: z.number().int(),
+  value: z.number().int().min(-2147483648).max(2147483647),
+  expectedValue: z.number().int().optional(),
   reason: z.string().trim().min(1).max(500)
 });
 
