@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Alert, App, Button, Input, Modal, Popconfirm, Select, Space, Tag } from "antd";
+import { Alert, App, Button, Input, Popconfirm, Select, Space, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { Users, Plus, Search, SlidersHorizontal, Trash2, UserPlus, X } from "lucide-react";
 import { RecordTable } from "@/components/RecordTable";
@@ -13,6 +13,7 @@ import { PlayerAdjustmentModal } from "@/components/PlayerAdjustmentModal";
 import { useAdminQuery } from "@/components/useAdminQuery";
 import { ApiRequestError, getRequestErrorMessage, requestJson, type Player } from "@/lib/client-types";
 import { filterPlayersByName } from "@/lib/player-search";
+import type { ImportReceipt } from "@/lib/player-import-preview";
 
 type Alias = NonNullable<Player["aliases"]>[number];
 
@@ -21,6 +22,7 @@ export default function PlayersPage() {
   const [revision, setRevision] = useState(0);
   const roster = useAdminQuery<Player[]>("/api/players", revision);
   const [importing, setImporting] = useState(false);
+  const [receipt, setReceipt] = useState<ImportReceipt>();
   const [editing, setEditing] = useState<Player | "new" | null>(null);
   const [adjusting, setAdjusting] = useState<Player | null>(null);
   const [playerSearch, setPlayerSearch] = useState("");
@@ -217,6 +219,12 @@ export default function PlayersPage() {
         </div>
       </div>
       {roster.error && <Alert showIcon type="error" message={roster.error} action={<Button onClick={refresh}>重试</Button>} />}
+      {receipt && <Alert showIcon type="warning" closable onClose={() => setReceipt(undefined)}
+        message={`本次提交已导入 ${receipt.createdCount} 名球员，另有 ${receipt.skipped.length} 名被跳过`}
+        description={<details>
+          <summary>查看跳过的姓名和原因</summary>
+          <ul>{receipt.skipped.map(({ name, reason }, index) => <li key={index}>{name} · {reason}</li>)}</ul>
+        </details>} />}
       <div className="section-panel">
         <div className="roster-filters">
           <Input prefix={<Search size={16} />} allowClear value={playerSearch}
@@ -239,9 +247,12 @@ export default function PlayersPage() {
           }}
         />
       </div>
-      <Modal title="批量录入球员" open={importing} onCancel={() => setImporting(false)} footer={null} width={680}>
-        <PlayerBulkImport onImported={() => { setImporting(false); refresh(); }} />
-      </Modal>
+      <PlayerBulkImport open={importing} players={roster.data} onClose={() => setImporting(false)}
+        onImported={(result) => {
+          setReceipt(result.skipped.length ? result : undefined);
+          setImporting(false);
+          refresh();
+        }} />
       {editing && <PlayerEditor player={editing === "new" ? undefined : editing}
         onClose={() => setEditing(null)} onSaved={saved} onStale={refresh} />}
       {adjusting && <PlayerAdjustmentModal player={adjusting} onClose={() => setAdjusting(null)} />}

@@ -3,12 +3,63 @@ import { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { importPlayers } from "../lib/server/player-import";
 import { playerBulkCreateSchema } from "../lib/validations";
+import { signInAdmin } from "./support/admin";
 
 const db = new PrismaClient({
   datasources: { db: { url: process.env.E2E_DATABASE_URL } },
   log: [{ emit: "event", level: "query" }]
 });
 test.afterAll(() => db.$disconnect());
+
+test("review duplicate names, prevent imports from stale text and explain a late skip", async ({ page }, info) => {
+  const prefix = "名单" + randomUUID().slice(0, 5);
+  const [existing, first, second, third] = ["甲", "乙", "丙", "丁"].map((name) => prefix + name);
+  const where = { name: { startsWith: prefix } };
+  const text = [existing, first, second, third].join("\n");
+  try {
+    await db.player.create({ data: { name: existing, status: "INACTIVE" } });
+    await signInAdmin(page);
+    await page.goto("/players");
+    await page.getByRole("button", { name: "批量录入" }).click();
+    const dialog = page.getByRole("dialog", { name: "批量录入球员" });
+    const source = dialog.getByLabel("球员名单", { exact: true });
+    const submit = dialog.getByRole("button", { name: "导入新球员" });
+    await source.fill(text);
+    await dialog.getByRole("button", { name: "一键识别球员名单" }).click();
+    await expect(dialog.getByText("3 名待导入")).toBeVisible();
+    await expect(dialog.getByText("已存在")).toHaveCount(1);
+    const thirdRow = dialog.getByLabel("第 3 行球员姓名");
+    await thirdRow.fill(first);
+    await expect(dialog.getByText("名单中重复")).toHaveCount(1);
+    await expect(dialog.getByText("2 名待导入")).toBeVisible();
+    await source.fill(text + "\n改过的名单");
+    await expect(submit).toBeDisabled();
+    await expect(thirdRow).toBeDisabled();
+    await dialog.getByRole("button", { name: "恢复原名单" }).click();
+    await expect(source).toHaveValue(text);
+    await expect(thirdRow).toHaveValue(first);
+    await expect(page.locator(".ant-message-notice")).toHaveCount(0);
+    for (const width of [1366, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: info.outputPath("import-" + width + ".png"), animations: "disabled" });
+    }
+    await db.player.create({ data: { name: third } });
+    const submitted = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/players/bulk");
+    await submit.click();
+    const response = await submitted;
+    expect(response.request().postDataJSON()).toEqual({ players: [{ name: first }, { name: third }] });
+    expect(await response.json()).toMatchObject({ createdCount: 1, skipped: [{ name: third }] });
+    await expect(dialog).toBeHidden();
+    await page.getByText("查看跳过的姓名和原因").click();
+    await expect(page.getByText(third + " · 球员已存在")).toBeVisible();
+    expect(await db.player.count({ where })).toBe(3);
+    expect(await db.player.count({ where: { name: second } })).toBe(0);
+  } finally {
+    await db.player.deleteMany({ where });
+  }
+});
 
 test("import a roster with aliases in input order, and skip repeats without duplicating data", async () => {
   const prefix = "名单回归" + randomUUID();

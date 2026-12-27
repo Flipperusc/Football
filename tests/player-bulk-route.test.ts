@@ -50,6 +50,14 @@ beforeEach(() => {
 });
 
 describe("bulk player identity matching", () => {
+  it("sends only a count and the skipped rows when the client requests a summary", async () => {
+    const request = requestWithNames(["甲", "甲"]);
+    const response = await POST(new Request(request.url + "?view=summary", {
+      method: "POST", headers: request.headers, body: await request.text()
+    }));
+    expect(await response.json()).toEqual({ createdCount: 1, skipped: [{ name: "甲", reason: "名单中重复" }] });
+  });
+
   it("maps reversed player and alias results by name with a single roster read", async () => {
     const response = await POST(requestWithPlayers([
       { name: "甲", aliases: [{ alias: "大甲" }, { alias: "小甲" }] },
