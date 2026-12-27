@@ -262,7 +262,7 @@ export function calculateSeasonPlayerStats(input: {
   });
 }
 
-export function rankPlayers(stats: PlayerSeasonStats[], key: keyof PlayerSeasonStats) {
+export function rankPlayers<T extends PlayerSeasonStats>(stats: T[], key: keyof PlayerSeasonStats) {
   return [...stats].sort((a, b) => {
     const left = a[key];
     const right = b[key];

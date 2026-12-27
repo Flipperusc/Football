@@ -1,3 +1,5 @@
+import type { PlayerSeasonStats } from "@/lib/stats/types";
+
 export type Player = {
   id: string;
   name: string;
@@ -58,28 +60,14 @@ export type MatchDay = {
   }[];
 };
 
-export type PlayerStats = {
-  playerId: string;
-  name: string;
+export type PlayerStats = PlayerSeasonStats & {
   jerseyNumber?: number | null;
-  position?: string | null;
   avatarUrl?: string | null;
-  internalGoals: number;
-  internalOwnGoals: number;
-  internalAssists: number;
-  internalAppearances: number;
-  internalSeasonPoints: number;
-  bestDefenderAwards: number;
-  externalGoals: number;
-  externalAssists: number;
-  externalAppearances: number;
-  totalGoals: number;
-  totalAssists: number;
-  totalAppearances: number;
-  goalsPerAppearance: number;
-  assistsPerAppearance: number;
-  pointsPerInternalAppearance: number;
 };
+
+export type ScoringLeader = Pick<PlayerStats,
+  "playerId" | "name" | "totalGoals" | "totalAssists" | "totalAppearances" | "internalSeasonPoints"
+>;
 
 export type PlayerStatAdjustment = {
   id: string;

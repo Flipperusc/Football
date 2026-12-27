@@ -2,17 +2,9 @@ import { prisma } from "@/lib/prisma";
 import type { Player, PlayerStatAdjustment, Prisma } from "@prisma/client";
 import { buildSeasonHonors } from "@/lib/stats/season-honors";
 import { buildPlayerActivities } from "@/lib/stats/player-activity";
-import {
-  calculateSeasonPlayerStats,
-  seasonTotals,
-  rankGoalkeepers,
-  rankPlayers
-} from "@/lib/stats/calculate";
+import { calculateSeasonPlayerStats, seasonTotals } from "@/lib/stats/calculate";
+import { buildSeasonRankings } from "@/lib/stats/season-rankings";
 import { isBestDefenderAwardName } from "@/lib/stats/awards";
-import {
-  filterAverageRankingCandidates,
-  type RankingScope
-} from "@/lib/stats/ranking-eligibility";
 import type { PlayerPointInput, PlayerSeasonStats } from "@/lib/stats/types";
 
 type StatAdjustment = Pick<PlayerStatAdjustment, "playerId" | "metric" | "operation" | "value">;
@@ -46,66 +38,69 @@ function applyStatAdjustments(playerStats: PlayerSeasonStats[], adjustments: Sta
   });
 }
 
-function rankAveragePlayers(
-  stats: PlayerSeasonStats[],
-  key: "goalsPerAppearance" | "pointsPerInternalAppearance",
-  scope: RankingScope
-) {
-  const eligible = filterAverageRankingCandidates(stats, scope).filter(
-    (row) => Number(row[key]) > 0
-  );
-  return rankPlayers(eligible, key);
-}
-
-async function loadSeasonData(db: Prisma.TransactionClient, seasonId: string, scope: "all" | "honors") {
-  const [season, players, matchDays, statAdjustments] = await Promise.all([
-    db.season.findUnique({ where: { id: seasonId } }),
-    db.player.findMany({
-      select: { id: true, name: true, position: true, jerseyNumber: true, avatarUrl: true },
-      orderBy: { name: "asc" }
-    }),
-    db.matchDay.findMany({
-      where: { seasonId, parseStatus: "CONFIRMED" },
-      include: {
-        assignments: true,
-        internalGames: true,
-        goalEvents: true,
-        playerPoints: true,
-        teamResults: true,
-        awards: true
-      },
-      orderBy: { date: "asc" }
-    }),
-    db.playerStatAdjustment.findMany({
-      where: { seasonId },
-      select: { playerId: true, metric: true, operation: true, value: true },
-      orderBy: { createdAt: "asc" }
-    })
-  ]);
-
-  if (!season) return null;
-
-  return { season, matchDays, playerStats: assemblePlayerStats(players, matchDays, statAdjustments, scope) };
-}
-
-// The overview already has the season and public roster. Omit draft text and parsing
-// metadata, and use the same adjustments for the totals and profile activity.
-const overviewMatchSelect = {
-  id: true, seasonId: true, type: true, date: true, internalFormat: true, confirmedAt: true,
-  assignments: { select: { matchDayId: true, playerId: true, teamColor: true, pointsEligible: true } },
-  internalGames: { select: { id: true, sectionNo: true } },
+const statMatchSelect = {
+  id: true, seasonId: true, type: true,
+  assignments: { select: { matchDayId: true, playerId: true, teamColor: true } },
   goalEvents: { select: {
-    id: true, matchDayId: true, internalGameId: true, matchType: true, teamColor: true,
-    kind: true, scorerId: true, assistPlayerId: true, count: true
+    matchDayId: true, matchType: true, kind: true, scorerId: true, assistPlayerId: true, count: true
   } },
   playerPoints: { select: {
-    id: true, matchDayId: true, playerId: true, basePoints: true, bonusPoints: true, totalPoints: true, reason: true
+    matchDayId: true, playerId: true, basePoints: true, bonusPoints: true, totalPoints: true
   } },
+  awards: { select: { matchDayId: true, name: true, playerId: true, points: true } }
+} satisfies Prisma.MatchDaySelect;
+
+type StatMatch = Prisma.MatchDayGetPayload<{ select: typeof statMatchSelect }>;
+
+function loadRoster(db: Prisma.TransactionClient) {
+  return db.player.findMany({
+    select: { id: true, name: true, position: true, jerseyNumber: true, avatarUrl: true },
+    orderBy: { name: "asc" }
+  });
+}
+
+function loadAdjustments(db: Prisma.TransactionClient, seasonId: string, playerId?: string) {
+  return db.playerStatAdjustment.findMany({
+    where: { seasonId, playerId },
+    select: { playerId: true, metric: true, operation: true, value: true },
+    orderBy: { createdAt: "asc" }
+  });
+}
+
+async function loadCounters(db: Prisma.TransactionClient, seasonId: string, scope: "all" | "honors") {
+  const [players, matchDays, adjustments] = await Promise.all([
+    loadRoster(db),
+    db.matchDay.findMany({
+      where: { seasonId, parseStatus: "CONFIRMED" },
+      select: statMatchSelect
+    }),
+    loadAdjustments(db, seasonId)
+  ]);
+  return assemblePlayerStats(players, matchDays, adjustments, scope);
+}
+
+export async function loadSeasonPlayerStats(seasonId: string) {
+  const [season, stats] = await Promise.all([
+    prisma.season.findUnique({ where: { id: seasonId }, select: { id: true } }),
+    loadCounters(prisma, seasonId, "all")
+  ]);
+  return season ? stats : null;
+}
+
+// Public activity needs game and correction details in addition to the counters.
+const overviewMatchSelect = {
+  ...statMatchSelect,
+  date: true, internalFormat: true, confirmedAt: true,
+  assignments: { select: { ...statMatchSelect.assignments.select, pointsEligible: true } },
+  internalGames: { select: { id: true, sectionNo: true } },
+  goalEvents: { select: {
+    ...statMatchSelect.goalEvents.select, id: true, internalGameId: true, teamColor: true
+  } },
+  playerPoints: { select: { ...statMatchSelect.playerPoints.select, id: true, reason: true } },
   teamResults: { select: {
     teamColor: true, matchPoints: true, goalsFor: true, goalsAgainst: true, goalDifference: true,
     rank: true, needsManualReview: true
-  } },
-  awards: { select: { matchDayId: true, name: true, playerId: true, points: true } }
+  } }
 } satisfies Prisma.MatchDaySelect;
 
 export async function loadPublicSeasonStats(seasonId: string, players: StatPlayer[]) {
@@ -130,7 +125,7 @@ export async function loadPublicSeasonStats(seasonId: string, players: StatPlaye
 
 function assemblePlayerStats(
   players: StatPlayer[],
-  matchDays: Prisma.MatchDayGetPayload<{ select: typeof overviewMatchSelect }>[],
+  matchDays: StatMatch[],
   statAdjustments: StatAdjustment[],
   scope: "all" | "honors"
 ) {
@@ -190,27 +185,94 @@ export async function loadSeasonHonors(requestedId?: string) {
     });
     const selected = seasons.find((season) => season.id === requestedId) ?? seasons[0];
     if (!selected) return { seasons, selectedSeasonId: null, honors: [] };
-    const data = await loadSeasonData(db, selected.id, "honors");
-    if (!data) throw new Error("赛季数据不可用");
-    return { seasons, selectedSeasonId: selected.id, honors: buildSeasonHonors(data.playerStats) };
+    const stats = await loadCounters(db, selected.id, "honors");
+    return { seasons, selectedSeasonId: selected.id, honors: buildSeasonHonors(stats) };
   }, { isolationLevel: "RepeatableRead" });
 }
 
+// Preserve the existing full-season export. List views use loadSeasonPlayerStats.
 export async function loadSeasonStats(seasonId: string) {
-  const data = await loadSeasonData(prisma, seasonId, "all");
-  if (!data) return null;
-  const { playerStats } = data;
-  return {
-    ...data,
-    rankings: {
-      goals: rankPlayers(playerStats, "totalGoals"),
-      assists: rankPlayers(playerStats, "totalAssists"),
-      appearances: rankPlayers(playerStats, "totalAppearances"),
-      internalPoints: rankPlayers(playerStats, "internalSeasonPoints"),
-      goalkeepers: rankGoalkeepers(playerStats),
-      bestDefenders: rankPlayers(playerStats, "bestDefenderAwards"),
-      goalsPerAppearance: rankAveragePlayers(playerStats, "goalsPerAppearance", "all"),
-      pointsPerInternalAppearance: rankAveragePlayers(playerStats, "pointsPerInternalAppearance", "internal")
-    }
+  const [season, players, matchDays, adjustments] = await Promise.all([
+    prisma.season.findUnique({ where: { id: seasonId } }),
+    loadRoster(prisma),
+    prisma.matchDay.findMany({
+      where: { seasonId, parseStatus: "CONFIRMED" },
+      include: {
+        assignments: true, internalGames: true, goalEvents: true,
+        playerPoints: true, teamResults: true, awards: true
+      },
+      orderBy: { date: "asc" }
+    }),
+    loadAdjustments(prisma, seasonId)
+  ]);
+  if (!season) return null;
+  const playerStats = assemblePlayerStats(players, matchDays, adjustments, "all");
+  return { season, matchDays, playerStats, rankings: buildSeasonRankings(playerStats) };
+}
+
+async function loadPlayerMatches(seasonId: string, playerId: string, summary: boolean) {
+  const eventFilter = { OR: [{ scorerId: playerId }, { assistPlayerId: playerId }] };
+  const where = {
+    seasonId,
+    OR: [
+      { assignments: { some: { playerId } } },
+      { goalEvents: { some: eventFilter } },
+      // A formal player can receive a bonus or award without a roster entry.
+      { playerPoints: { some: { playerId } } },
+      { awards: { some: { playerId } } }
+    ]
   };
+  const orderBy = { date: "desc" } as const;
+  if (summary) {
+    return prisma.matchDay.findMany({
+      where, orderBy,
+      select: {
+        ...statMatchSelect, date: true, internalFormat: true, parseStatus: true,
+        assignments: { ...statMatchSelect.assignments, where: { playerId } },
+        goalEvents: {
+          where: eventFilter,
+          select: {
+            ...statMatchSelect.goalEvents.select,
+            id: true, teamColor: true, scorerRosterTeam: true, assistRosterTeam: true,
+            scorerIsGuest: true, assistIsGuest: true,
+            internalGame: { select: { sectionNo: true, teamA: true, teamB: true } }
+          }
+        },
+        playerPoints: { ...statMatchSelect.playerPoints, where: { playerId } },
+        awards: { ...statMatchSelect.awards, where: { playerId } }
+      }
+    });
+  }
+  return prisma.matchDay.findMany({
+    where, orderBy,
+    include: {
+      assignments: { where: { playerId } },
+      goalEvents: {
+        where: eventFilter,
+        include: { scorer: true, assistPlayer: true, internalGame: true }
+      },
+      playerPoints: { where: { playerId } },
+      awards: { where: { playerId } },
+      teamResults: true
+    }
+  });
+}
+
+export async function loadPlayerSeasonDetail(seasonId: string, playerId: string, summary: boolean) {
+  const [season, player] = await Promise.all([
+    prisma.season.findUnique({ where: { id: seasonId }, select: { id: true } }),
+    prisma.player.findUnique({ where: { id: playerId }, include: { aliases: true } })
+  ]);
+  if (!season) return { error: "Season not found" } as const;
+  if (!player) return { error: "Player not found" } as const;
+
+  const [records, adjustments] = await Promise.all([
+    loadPlayerMatches(seasonId, playerId, summary),
+    loadAdjustments(prisma, seasonId, playerId)
+  ]);
+  const confirmed = records.filter((day) => day.parseStatus === "CONFIRMED");
+  const [stats] = assemblePlayerStats([player], confirmed, adjustments, "all");
+  // Preserve the full API's existing record selection. The summary also shows bonus-only matches.
+  const matchRecords = summary ? records : records.filter((day) => day.assignments.length || day.goalEvents.length);
+  return { player, stats, matchRecords };
 }
