@@ -63,12 +63,27 @@ export type EventResolution = {
   isException: boolean;
 };
 
-export function rosterTeam(playerId: string | null | undefined, assignments: EventAssignment[]): InternalTeam | undefined {
-  const team = assignments.find((assignment) => assignment.playerId === playerId)?.teamColor;
+type RosterIndex = ReadonlyMap<string, TeamColor>;
+
+export function indexRoster(assignments: EventAssignment[], issues?: string[]) {
+  const teams = new Map<string, TeamColor>();
+  for (const { playerId, teamColor } of assignments) {
+    if (teams.has(playerId)) issues?.push("同一球员不能重复分队");
+    else teams.set(playerId, teamColor);
+    if (teamColor === "EXTERNAL") issues?.push("队内赛名单只能使用当天赛制的队伍颜色");
+  }
+  return teams;
+}
+
+export function rosterTeam(playerId: string | null | undefined, assignments: EventAssignment[] | RosterIndex): InternalTeam | undefined {
+  if (!playerId) return undefined;
+  const team = Array.isArray(assignments)
+    ? assignments.find((assignment) => assignment.playerId === playerId)?.teamColor
+    : assignments.get(playerId);
   return team && team !== "EXTERNAL" ? team.toLowerCase() as InternalTeam : undefined;
 }
 
-export function defaultEventTeam(event: MatchEvent, game: Pick<EventGame, "teamA" | "teamB">, assignments: EventAssignment[]) {
+export function defaultEventTeam(event: MatchEvent, game: Pick<EventGame, "teamA" | "teamB">, assignments: EventAssignment[] | RosterIndex) {
   const original = rosterTeam(event.scorer.playerId, assignments);
   if (original !== game.teamA && original !== game.teamB) return undefined;
   return event.type === "own_goal" ? (original === game.teamA ? game.teamB : game.teamA) : original;
@@ -96,12 +111,7 @@ export function inspectInternalEvents(parsed: { games: EventGame[] }, assignment
     }
     return true;
   };
-  const assignedIds = new Set<string>();
-  for (const assignment of assignments) {
-    if (assignedIds.has(assignment.playerId)) issues.push("同一球员不能重复分队");
-    if (assignment.teamColor === "EXTERNAL") issues.push("队内赛名单只能使用当天赛制的队伍颜色");
-    assignedIds.add(assignment.playerId);
-  }
+  const teams = indexRoster(assignments, issues);
   const sections = new Set<number>();
   parsed.games.forEach((game, gameIndex) => {
     const prefix = `第 ${game.sectionNo} 节`;
@@ -113,12 +123,12 @@ export function inspectInternalEvents(parsed: { games: EventGame[] }, assignment
       const key = `${gameIndex}:${eventIndex}`;
       const scorerName = event.scorer.matchedName || event.scorer.rawName || "未知球员";
       if (!validParticipant(event.scorer, prefix) || (event.assist && !validParticipant(event.assist, prefix))) return;
-      const scorerTeam = rosterTeam(event.scorer.playerId, assignments);
-      const assistTeam = event.assist ? rosterTeam(event.assist.playerId, assignments) : undefined;
+      const scorerTeam = rosterTeam(event.scorer.playerId, teams);
+      const assistTeam = event.assist ? rosterTeam(event.assist.playerId, teams) : undefined;
       if (event.type === "own_goal" && event.assist) {
         issues.push(`${prefix}乌龙球不计助攻，请清空助攻球员`);
       }
-      const team = event.team ?? (event.needsTeamSelection ? undefined : defaultEventTeam(event, game, assignments));
+      const team = event.team ?? (event.needsTeamSelection ? undefined : defaultEventTeam(event, game, teams));
       if (team && team !== game.teamA && team !== game.teamB) {
         issues.push(`${prefix}得分队必须为本节参赛的两支队伍之一`);
         return;
