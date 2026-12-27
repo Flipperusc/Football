@@ -109,6 +109,11 @@
 .muted, .muted-text, .page-title p { color: var(--muted); }
 .warning-text { color: var(--warn); }
 .season-picker { width: 212px; max-width: 100%; }
+.roster-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 15px; }
+.roster-filters .ant-input-affix-wrapper { flex: 1 1 166px; max-width: 360px; }
+.roster-filters .ant-select { flex: 0 0 125px; }
+.roster-filters .muted { margin-left: auto; }
+.seasons-list .row-link svg { flex: none; }
 .action-link {
   display: inline-flex;
   border: 1px solid #ccd7e6;
@@ -450,6 +455,9 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
   .board-tools .ant-segmented-item { flex: 1; }
   .board-tools .ant-segmented-item-label { line-height: 40px; }
   .board-tools .muted, .board-rule { font-size: 13px; }
+  .roster-filters :is(.ant-select, .ant-input-affix-wrapper) { min-height: 44px; }
+  .roster-filters .ant-select { flex: 1 0 112px; }
+  .roster-filters .muted { margin-left: 0; }
   .board-player { padding-block: 6px; }
   .admin-content .ant-table .ant-table-cell { padding-inline: 12px; }
   .metric-grid { grid-auto-flow: row; grid-template-columns: 1fr 1fr; gap: 18px 0; }

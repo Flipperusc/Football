@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isAllowedStoredImageUrl, normalizeImageUrl } from "@/lib/image-url";
+import { invalidSeasonRange, isSeasonRangeValid } from "@/lib/season-dates";
 
 export const playerStatusSchema = z.enum(["ACTIVE", "INACTIVE"]);
 export const aliasTypeSchema = z.enum(["NICKNAME", "TYPO", "SHORT_NAME", "MANUAL"]);
@@ -107,14 +108,29 @@ export const teamSettingUpdateSchema = z.object({
   logoUrl: storedImageUrlSchema.nullable()
 });
 
-export const seasonCreateSchema = z.object({
+const seasonDate = z.union([
+  z.string().date(), z.string().datetime({ offset: true }), z.number(), z.date()
+]).pipe(z.coerce.date());
+
+const seasonFields = z.object({
   name: z.string().trim().min(1),
-  startDate: z.coerce.date(),
-  endDate: z.coerce.date(),
+  startDate: seasonDate,
+  endDate: seasonDate,
   status: seasonStatusSchema.default("ACTIVE")
 });
 
-export const seasonUpdateSchema = seasonCreateSchema.partial();
+const rangeIssue = { message: invalidSeasonRange, path: ["endDate"] };
+export const seasonCreateSchema = seasonFields.refine(isSeasonRangeValid, rangeIssue);
+export const seasonUpdateSchema = seasonFields.partial()
+  .extend({ version: z.string().datetime().optional() })
+  .refine(isSeasonRangeValid, rangeIssue);
+
+const recordCount = z.string().regex(/^\d{1,10}$/).transform(Number);
+export const seasonDeleteCheckSchema = z.object({
+  version: z.string().datetime(),
+  matches: recordCount,
+  adjustments: recordCount
+}).strict();
 
 export const participantCorrectionsSchema = z.array(z.object({
   rawName: z.string().trim().min(1).max(100), playerId: z.string().min(1)

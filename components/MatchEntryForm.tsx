@@ -132,7 +132,7 @@ export function MatchEntryForm({
             : new URLSearchParams(window.location.search).get("edit") ?? undefined;
         const [playerRows, seasonRows, matchRow] = await Promise.all([
           requestJson<Player[]>("/api/players"),
-          requestJson<Season[]>("/api/seasons"),
+          requestJson<Season[]>("/api/seasons?view=options"),
           editId ? requestJson<MatchDay>(`/api/matchdays/${editId}`) : Promise.resolve(null)
         ]);
         setPlayers(playerRows);

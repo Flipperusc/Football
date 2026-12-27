@@ -55,7 +55,7 @@ export function selectSeasonId(seasons: Season[], requested?: string | null) {
 
 export function useAdminSeason(revision: number) {
   const params = useSearchParams();
-  const seasons = useAdminQuery<Season[]>("/api/seasons", revision);
+  const seasons = useAdminQuery<Season[]>("/api/seasons?view=options", revision);
   const seasonId = selectSeasonId(seasons.data ?? [], params.get("seasonId"));
   return {
     params,

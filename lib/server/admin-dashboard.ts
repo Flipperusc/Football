@@ -3,14 +3,12 @@ import type { z } from "zod";
 import { MATCH_PAGE_SIZE, type AdminMatchPage, type StatusCounts } from "@/lib/admin-matches";
 import type { adminMatchQuerySchema } from "@/lib/validations";
 import { prisma } from "@/lib/prisma";
+import { loadSeasonOptions } from "@/lib/server/season-options";
 
 export async function loadAdminOverview() {
   const [playerCount, seasons, settings] = await Promise.all([
     prisma.player.count(),
-    prisma.season.findMany({
-      select: { id: true, name: true, status: true, startDate: true, endDate: true },
-      orderBy: [{ startDate: "desc" }, { id: "asc" }]
-    }),
+    loadSeasonOptions(),
     prisma.teamSetting.findUnique({ where: { id: "default" }, select: { logoUrl: true } })
   ]);
   return { playerCount, seasons, logoUrl: settings?.logoUrl ?? null };
