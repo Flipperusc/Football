@@ -2,9 +2,9 @@
 
 import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import { Alert, Button, Empty, Input, Segmented, Select, Spin, Table, Tabs } from "antd";
+import { Alert, Button, Empty, Grid, Input, Segmented, Select, Spin, Table, Tabs } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { RefreshCw, Search } from "lucide-react";
+import { ChevronDown, RefreshCw, Search } from "lucide-react";
 import { replaceAdminFilters, useAdminQuery, useAdminSeason } from "@/components/useAdminQuery";
 import type { PlayerStats } from "@/lib/client-types";
 import { filterPlayersByName } from "@/lib/player-search";
@@ -28,10 +28,12 @@ const averageOptions = [
   { value: "pointsPerInternalAppearance", label: "队内场均积分" }
 ];
 
-function metric(title: string, dataIndex: keyof PlayerStats, highlight = false): ColumnsType<PlayerStats>[number] {
+type NumericStat = { [K in keyof PlayerStats]-?: PlayerStats[K] extends number ? K : never }[keyof PlayerStats];
+
+function metric(title: string, dataIndex: NumericStat, highlight = false) {
   const rate = dataIndex === "goalsPerAppearance" || dataIndex === "pointsPerInternalAppearance";
   return {
-    title, dataIndex, align: "right", className: highlight ? "score-column" : undefined,
+    title, dataIndex, align: "right" as const, className: highlight ? "score-column" : undefined,
     render: (value: number) => rate ? value.toFixed(2) : value
   };
 }
@@ -51,7 +53,7 @@ function averageColumns(points: boolean): ColumnsType<PlayerStats> {
   ];
 }
 
-const boardMetrics: Record<Board, ColumnsType<PlayerStats>> = {
+const boardMetrics = {
   all: [
     metric("总进球", "totalGoals", true), metric("总助攻", "totalAssists"), metric("总出勤", "totalAppearances"),
     metric("队内进球", "internalGoals"), metric("队内助攻", "internalAssists"), metric("队内乌龙", "internalOwnGoals"),
@@ -72,9 +74,10 @@ const boardMetrics: Record<Board, ColumnsType<PlayerStats>> = {
   bestDefenders: [metric("次数", "bestDefenderAwards", true)],
   goalsPerAppearance: averageColumns(false),
   pointsPerInternalAppearance: averageColumns(true)
-};
+} satisfies Record<Board, ColumnsType<PlayerStats>>;
 
 function SeasonRankings() {
+  const screens = Grid.useBreakpoint();
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -97,28 +100,36 @@ function SeasonRankings() {
   }, [board, players.data]);
   const ranks = useMemo(() => new Map(rows.map((p, i) => [p.playerId, i + 1])), [rows]);
   const results = filterPlayersByName(rows, query);
+  // Keep the same fields, order and number formatting on both layouts.
+  const compact = screens.lg === false && (board === "all" || board === "goalkeepers") ? board : null;
+  const visibleCount = board === "all" ? 3 : 1;
+  const extra = compact ? boardMetrics[compact].slice(visibleCount) : [];
+  const metrics = compact ? boardMetrics[compact].slice(0, visibleCount).map((field) => ({
+    ...field, width: compact === "all" ? "18%" : "26%"
+  })) : boardMetrics[board];
   const detailQuery = new URLSearchParams({ from: "rankings", seasonId: seasonId ?? "", board });
   const columns: ColumnsType<PlayerStats> = [
     {
-      title: "球员", dataIndex: "name", fixed: board === "all" ? "left" : undefined,
-      width: board === "all" ? 148 : undefined,
+      title: "球员", dataIndex: "name", fixed: board === "all" && !compact ? "left" : undefined,
+      width: board === "all" && !compact ? 148 : undefined,
       render: (_, row) => (
         <Link className="board-player" href={`/players/${row.playerId}?${detailQuery}`}>
           {row.jerseyNumber != null && <span>#{row.jerseyNumber}</span>}{row.name}
         </Link>
       )
     },
-    ...boardMetrics[board]
+    ...metrics
   ];
   if (board !== "all") {
     columns.unshift({
-      title: "排名", width: 62,
+      title: "排名", width: compact ? 44 : 62,
       render: (_, row) => {
         const rank = ranks.get(row.playerId);
         return <span className="rank-number" data-rank={rank}>{rank}</span>;
       }
     });
   }
+  if (compact) columns.push(Table.EXPAND_COLUMN);
 
   function changeBoard(value: string) {
     setPage(1);
@@ -167,9 +178,28 @@ function SeasonRankings() {
                 {isAverage && <p className="board-rule muted">
                   {scope}至少 {AVERAGE_RANKING_MIN_APPEARANCES} 场，按{isPointsRate ? "队内场均积分" : "场均进球"}从高到低排列，仅显示正值。
                 </p>}
-                <Table rowKey="playerId" loading={loading} columns={columns}
+                <Table<PlayerStats> key={board} rowKey="playerId" loading={loading} columns={columns}
+                  className={compact ? "compact-ranking" : undefined}
+                  tableLayout={compact ? "fixed" : undefined}
+                  expandable={!compact ? undefined : {
+                    columnWidth: 40, columnTitle: "详情",
+                    expandIcon: ({ expanded, onExpand, record }) => (
+                      <button type="button" className="board-expand" aria-expanded={expanded}
+                        aria-label={`${expanded ? "收起" : "展开"}${record.name}的更多数据`}
+                        onClick={(event) => onExpand(record, event)}>
+                        <ChevronDown aria-hidden size={17} />
+                      </button>
+                    ),
+                    expandedRowRender: (row) => (
+                      <dl className="board-breakdown" aria-label={row.name + "的更多数据"}>
+                        {extra.map(({ title, dataIndex, render }) => (
+                          <div key={dataIndex}><dt>{title}</dt><dd>{render(row[dataIndex])}</dd></div>
+                        ))}
+                      </dl>
+                    )
+                  }}
                   dataSource={results} locale={{ emptyText: loading ? "加载中…" : empty }}
-                  scroll={minWidth ? { x: minWidth } : undefined} pagination={{
+                  scroll={!compact && minWidth ? { x: minWidth } : undefined} pagination={{
                     current: Math.min(page, Math.ceil(results.length / 10) || 1), onChange: setPage,
                     pageSize: 10, hideOnSinglePage: true, showSizeChanger: false
                   }} />

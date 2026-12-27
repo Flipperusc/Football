@@ -102,7 +102,7 @@ Prisma schema 位于 `prisma/schema.prisma`，完整迁移历史位于 `prisma/m
 | 批量增加球员 | 在「球员管理」点「批量录入」，每行一人。先识别再逐行核对，已占用的姓名和别名、空白及重复行会跳过。改动名单原文后需重新识别或恢复原名单。提交时新增的冲突会列出具体姓名和原因。 |
 | 维护球员资料 | 可按姓名、别名、印名、号码、状态或位置查找。若保存时发现版本变化，可对照新旧值再选「保留我的编辑」或「使用最新资料」。保留时仅合并自己修改的字段，需要核对后再保存。已有比赛或人工记录的球员离队时可设为停用。 |
 | 人工校正统计 | 在球员行点「手动加减」，选择赛季和指标。核对当前值、调整后数值及历史记录，填原因再保存。若其他管理员先改了数值，输入会保留，核对新预览后再提交。 |
-| 查询历史榜单 | 先选赛季和榜单，再按姓名或号码查人。筛选保留原名次。场均进球按总出勤、队内场均积分按队内出勤判断资格，均须至少 3 场且指标为正。从榜单进入球员详情会保留赛季。 |
+| 查询历史榜单 | 先选赛季和榜单，再按姓名或号码查人。筛选保留原名次。手机和平板上的「总数据」和「门将榜」可点球员行末的箭头展开其他指标。场均进球按总出勤、队内场均积分按队内出勤判断资格，均须至少 3 场且指标为正。从榜单进入球员详情会保留赛季。 |
 | 维护赛季 | 在「赛季管理」可按名称或状态筛选，通过场次查看该赛季的比赛。赛季完结选「标记为已结束」。删除赛季会一并删除比赛日和人工调整，请核对数量。 |
 | 更新球队照片 | 修改文案、排序或前台展示状态后，可单张保存、撤销或「保存全部」。批量保存中任一照片发生冲突，整批都不会写入。先核对最新内容，再决定要保留的修改。离开页面前保存仍需要的草稿。 |
 
@@ -186,7 +186,7 @@ Prisma schema 位于 `prisma/schema.prisma`，完整迁移历史位于 `prisma/m
 | 赛季 | `GET /api/seasons` 包含比赛和调整计数，`?view=options` 只返回选择赛季所需字段。`POST /api/seasons` 新建。`GET`、`PATCH`、`DELETE /api/seasons/:id` 维护单个赛季。 |
 | 比赛录入 | `GET /api/matchdays` 查询列表。`GET /api/matchdays/:id` 支持 `?view=entry` 和 `?view=confirm`。创建用 `POST /api/matchdays`，更新用 `PATCH /api/matchdays/:id`，加 `?view=entry` 时只返回编号和版本。删除用 `DELETE /api/matchdays/:id`。 |
 | 解析与确认 | `POST /api/matchdays/:id/parse?view=entry` 成功后返回 `updatedAt` 和 `usedFallback`。若解析失败并写入失败记录，响应头 `X-Match-Day-Version` 带回本次版本。`POST /api/matchdays/:id/confirm` 传入 `Prefer: return=minimal` 后，成功返回 204，二次确认和冲突仍返回原有提示。 |
-| 统计与榜单 | `GET /api/stats/season/:seasonId` 及其子路径 `/players`、`/player/:playerId`、`/rankings` 查询赛季统计。榜单页使用 `/players?view=leaders`，球员详情使用 `/player/:playerId?view=summary`。 |
+| 统计与榜单 | `GET /api/stats/season/:seasonId` 及其子路径 `/players`、`/player/:playerId`、`/rankings` 查询赛季统计。控制台射手榜使用 `/players?view=leaders` 读取前 8 人，完整榜单页按赛季读取一次 `/players`，球员详情使用 `/player/:playerId?view=summary`。 |
 | 人工调整 | `GET /api/players/:id/stat-adjustments?seasonId=...&view=preview` 获取单人当前统计及调整历史。向同一路径 `POST` 时把预览中的原值作为 `expectedValue` 传入，在事务中重新核对。 |
 | 球队照片 | `PATCH /api/team-photos` 接收 `updates` 数组，每项包含 `id`、`version`、`caption`、`sortOrder` 和 `isActive`，全部通过才提交。 |
 

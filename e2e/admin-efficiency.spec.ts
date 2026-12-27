@@ -140,7 +140,7 @@ test("rankings load once, keep original ranks and retain a historical season acr
   const names = ["顾远", "林川"].map((name) => name + randomUUID().slice(0, 4));
   try {
     const [first, second] = await Promise.all(names.map((name, i) =>
-      db.player.create({ data: { name, jerseyNumber: i ? 7 : 17 } })));
+      db.player.create({ data: { name, jerseyNumber: i ? 7 : 17, position: i ? "门将" : "前锋" } })));
     for (let i = 0; i < 3; i++) {
       const date = new Date(Date.UTC(2026, 11, 5 + i));
       await db.matchDay.create({ data: {
@@ -164,6 +164,29 @@ test("rankings load once, keep original ranks and retain a historical season acr
     await expect(row.locator(".rank-number")).toHaveText("2");
     await expect(page.locator(".rankings-panel")).not.toContainText(first.name);
     await search.clear();
+    for (const board of ["总数据", "门将榜"]) {
+      await page.getByRole("tab", { name: board }).click();
+      await expect(page.getByRole("columnheader", { name: "队内助攻" })).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const open = page.getByRole("button", { name: "展开" + second.name + "的更多数据" });
+      await open.click();
+      const details = page.locator(".board-breakdown:visible");
+      await expect(details.locator("div").filter({ hasText: "队内进球" }).locator("dd")).toHaveText("3");
+      await expect(details.locator("div").filter({ hasText: "场均积分" }).locator("dd")).toHaveText("3.00");
+      await expect(details.locator("dt")).toHaveCount(board === "总数据" ? 11 : 4);
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect.poll(() => page.locator(".rankings-panel .ant-table-content").evaluate(
+          (el) => el.scrollWidth <= el.clientWidth
+        )).toBe(true);
+        await page.screenshot({ path: info.outputPath((board === "总数据" ? "totals-" : "keeper-") + width + ".png"),
+          animations: "disabled" });
+      }
+      await page.getByRole("button", { name: "收起" + second.name + "的更多数据" }).click();
+      await expect(details).toHaveCount(0);
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await expect(page.getByRole("columnheader", { name: "队内助攻" })).toBeVisible();
+    }
     await page.getByRole("tab", { name: "场均" }).click();
     await page.getByText("队内场均积分", { exact: true }).click();
     await expect(row.locator(".rank-number")).toHaveText("1");

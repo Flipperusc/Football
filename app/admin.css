@@ -364,6 +364,32 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
 .board-player { display: inline-block; min-height: 24px; overflow-wrap: anywhere; }
 .board-player > span { color: #495f80; font-size: 13px; font-weight: 500; margin-inline-end: 6px; font-variant-numeric: tabular-nums; }
 .board-attendance { display: none; }
+.admin-content .compact-ranking .ant-table-thead > tr > th,
+.admin-content .compact-ranking .ant-table-tbody > tr > td { padding: 9px 4px; }
+.admin-content .compact-ranking .ant-table-thead > tr > th { font-size: 12px; white-space: nowrap; }
+.admin-content .compact-ranking .ant-table-row-expand-icon-cell { padding-inline: 0; text-align: center; }
+.board-expand {
+  display: inline-grid;
+  place-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #104bc9;
+  cursor: pointer;
+}
+.board-expand[aria-expanded="true"] svg { transform: rotate(180deg); }
+.board-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 12px 6px;
+  margin: 0;
+  padding: 4px;
+}
+.board-breakdown dt { color: #495f80; font-size: 12px; }
+.board-breakdown dd { margin: 2px 0 0; color: var(--navy); font-size: 15px; font-weight: 650; }
 @media (max-width: 767px) {
   .board-attendance { display: block; color: #495f80; font-size: 12px; font-weight: 500; white-space: nowrap; }
   .board-tools .ant-input-affix-wrapper { min-height: 42px; }
