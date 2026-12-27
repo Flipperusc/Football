@@ -204,6 +204,7 @@ describe("match parse route consistency", () => {
       data: { rawText: "第一节白蓝1:0", parseStatus: "FAILED" }
     });
     expect(mocks.db.matchParseResult.create).toHaveBeenCalledWith({
+      select: { id: true },
       data: expect.objectContaining({
         matchDayId: "m1",
         status: "FAILED",
@@ -232,6 +233,23 @@ describe("match parse route consistency", () => {
     expect(mocks.db.matchParseResult.create).not.toHaveBeenCalled();
   });
 
+  it("acknowledges the exact version without sending the stored parse back to the entry page", async () => {
+    const updatedAt = new Date("2026-10-21T00:00:00Z");
+    mocks.db.matchDay.findUnique.mockResolvedValue({ id: "m1", type: "INTERNAL", updatedAt, assignments: [] });
+    mocks.parseMatchWithAi.mockResolvedValue({ ...successfulParse(), usedFallback: true });
+    const original = parseRequest("INTERNAL", [], undefined, updatedAt.toISOString());
+    const request = new Request(original.url + "?view=entry", {
+      method: "POST", headers: original.headers, body: await original.text()
+    });
+    const response = await POST(request, { params: Promise.resolve({ id: "m1" }) });
+    expect(response.status).toBe(200);
+    const version = mocks.db.matchDay.updateMany.mock.calls[0][0].data.updatedAt;
+    expect(await response.json()).toEqual({ usedFallback: true, updatedAt: version.toISOString() });
+    const write = mocks.db.matchParseResult.create.mock.calls[0][0];
+    expect(write.select).toEqual({ id: true });
+    expect(write.data.parsedJson).toMatchObject({ matchType: "internal", games: [] });
+  });
+
   it("updates the parent before creating the successful child in one transaction", async () => {
     const operations: string[] = [];
     mocks.db.matchDay.updateMany.mockImplementation(async () => {
@@ -248,6 +266,7 @@ describe("match parse route consistency", () => {
     expect(response.status).toBe(200);
     expect(operations).toEqual(["update-parent", "create-child"]);
     await expect(response.json()).resolves.toMatchObject({
+      parsed: { matchType: "internal", games: [] },
       modelName: "deepseek-test",
       usedFallback: false
     });

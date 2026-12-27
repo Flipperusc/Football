@@ -435,6 +435,7 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
     if (awards.length) await tx.award.createMany({ data: awards });
 
     await tx.matchParseResult.create({
+      select: { id: true },
       data: {
         matchDayId: input.matchDayId,
         rawText: matchDay.rawText ?? "",

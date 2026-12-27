@@ -27,7 +27,7 @@ test("save an empty-text draft once, resume, retry loading, and protect a later 
     await choose(page, /出勤名单/, player.name);
     await page.getByLabel(/日期/).fill("2026-12-22");
     let parseCalls = 0;
-    page.on("request", (req) => { if (req.url().endsWith("/parse")) parseCalls++; });
+    page.on("request", (req) => { if (new URL(req.url()).pathname.endsWith("/parse")) parseCalls++; });
     const draft = page.getByRole("button", { name: "保存草稿" });
     await page.getByRole("button", { name: "保存并解析" }).click();
     await expect(page.getByText("请填写赛后文本后再解析")).toBeVisible();
@@ -101,7 +101,8 @@ test("ignore stale results on saved drafts and retry the version from a failed p
     await expect(page.getByText("当前比赛还没有可确认的解析结果")).toBeVisible();
     await page.getByRole("link", { name: "返回录入" }).click();
     await page.getByLabel(/赛后文本/).fill("队外赛，双方0比0战平");
-    await page.route("**/api" + path + "/parse", async (route) => {
+    const parsePath = "/api" + path + "/parse";
+    await page.route((url) => url.pathname === parsePath, async (route) => {
       const failed = await db.matchDay.update({ where: { id: match.id }, data: { parseStatus: "FAILED" } });
       await route.fulfill({
         status: 504, headers: { "X-Match-Day-Version": failed.updatedAt.toISOString() },
@@ -110,7 +111,11 @@ test("ignore stale results on saved drafts and retry the version from a failed p
     }, { times: 1 });
     await page.getByRole("button", { name: "保存并解析" }).click();
     await expect(page.getByText("解析未完成，比赛信息已保存")).toBeVisible();
+    const receipt = page.waitForResponse((res) => new URL(res.url()).pathname === parsePath);
     await page.getByRole("button", { name: "重新解析", exact: true }).click();
+    const parsed = await (await receipt).json();
+    const saved = await db.matchDay.findUniqueOrThrow({ where: { id: match.id } });
+    expect(parsed).toEqual({ updatedAt: saved.updatedAt.toISOString(), usedFallback: true });
     await expect(page).toHaveURL(new RegExp(path + "/confirm$"));
     await expect(page.getByRole("button", { name: "确认入库" })).toBeEnabled();
     expect(await db.matchDay.count({ where: { seasonId: season.id } })).toBe(1);

@@ -66,7 +66,7 @@ describe("requestJson", () => {
     expect(new Headers(init.headers).has("Content-Type")).toBe(false);
   });
 
-  it("turns an nginx HTML 504 into a Chinese match-parse error", async () => {
+  it.each(["", "?view=entry"])("turns an nginx HTML 504 into a Chinese match-parse error %s", async (view) => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -77,7 +77,7 @@ describe("requestJson", () => {
       )
     );
 
-    const error = await requestJson("/api/matchdays/m1/parse", { method: "POST" }).catch(
+    const error = await requestJson("/api/matchdays/m1/parse" + view, { method: "POST" }).catch(
       (caught) => caught
     );
 

@@ -139,7 +139,7 @@ export function getRequestErrorMessage(error: unknown, fallback: string) {
 
 function defaultHttpErrorMessage(status: number, url: string) {
   if (status === 504) {
-    return url.includes("/api/matchdays/") && url.endsWith("/parse")
+    return /\/api\/matchdays\/[^/?#]+\/parse(?:[?#]|$)/.test(url)
       ? "服务器等待 DeepSeek 响应超时。比赛信息已经保存，请点击“重新解析”再次尝试。"
       : "服务器等待 DeepSeek 响应超时，请稍后重试。";
   }

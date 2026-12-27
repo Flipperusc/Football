@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useAdminQuery } from "@/components/useAdminQuery";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -181,7 +181,9 @@ function MatchReview({ day, directory, result }: { day: MatchDay; directory: Pla
   const [matchDay, setMatchDay] = useState<MatchDay>(initial.match);
   const [players, setPlayers] = useState(directory);
   const [parsed, setParsed] = useState(initial.parsed);
-  const [saving, setSaving] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [openingReport, openReport] = useTransition();
+  const saving = writing || openingReport;
   const submitting = useRef(false);
   const [pendingEventConfirmation, setPendingEventConfirmation] = useState<{ confirmationToken?: string } | null>(null);
   const [eventConfirmationToken, setEventConfirmationToken] = useState<string>();
@@ -293,7 +295,7 @@ function MatchReview({ day, directory, result }: { day: MatchDay; directory: Pla
   async function resolveTrial(trialId: string, choice: TrialIdentityChoice) {
     if (submitting.current) return;
     submitting.current = true;
-    setSaving(true);
+    setWriting(true);
     try {
       const result = await requestJson<TrialResolutionResponse>("/api/players/resolve-trial", {
         method: "POST", body: JSON.stringify({ trialId, ...choice, matchDayId: matchDay.id,
@@ -308,7 +310,7 @@ function MatchReview({ day, directory, result }: { day: MatchDay; directory: Pla
       setPendingEventConfirmation(null);
       setPendingTeamResults([]);
       setConfirmationError(undefined);
-    } finally { submitting.current = false; setSaving(false); }
+    } finally { submitting.current = false; setWriting(false); }
   }
 
   function updateEvent(row: Pick<EventRow, "gameIndex" | "eventIndex">, patch: Partial<ParsedEvent>) {
@@ -406,7 +408,7 @@ function MatchReview({ day, directory, result }: { day: MatchDay; directory: Pla
   }
 
   async function confirm(ranks?: ManualTeamRank[], confirmationToken?: string, approveExceptions = false) {
-    if (submitting.current) return;
+    if (submitting.current || saving) return;
     const error = validateBeforeConfirm();
     if (error) { message.error(error); return; }
     if (ranks && (
@@ -417,7 +419,7 @@ function MatchReview({ day, directory, result }: { day: MatchDay; directory: Pla
       return;
     }
     submitting.current = true;
-    setSaving(true);
+    setWriting(true);
     setConfirmationError(undefined);
     try {
       let token = confirmationToken;
@@ -456,7 +458,7 @@ function MatchReview({ day, directory, result }: { day: MatchDay; directory: Pla
         setPendingEventConfirmation(null);
         setEventConfirmationToken(undefined);
         message.success(matchDay.parseStatus === "CONFIRMED" ? "修改已保存并重新入库" : "已确认入库");
-        router.push(`/matchdays/${day.id}/share`);
+        openReport(() => router.push(`/matchdays/${day.id}/share`));
         return;
       }
     } catch (submitError) {
@@ -465,7 +467,7 @@ function MatchReview({ day, directory, result }: { day: MatchDay; directory: Pla
       message.error(text);
     } finally {
       submitting.current = false;
-      setSaving(false);
+      setWriting(false);
     }
   }
 

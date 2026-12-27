@@ -76,13 +76,18 @@ export async function resolveTrial(prisma: PrismaClient, input: unknown) {
         }
         let resultVersion: Date | undefined;
         if (match) {
-          if (converted) await tx.matchParseResult.create({ data: {
-            matchDayId: match.id, rawText: match.rawText ?? "", parsedJson: converted.parsed,
-            modelName: "trial-identity-resolution", status: "NEEDS_REVIEW"
-          } });
-          const saved = await tx.matchDay.update({ where: { id: match.id }, data: {
-            draftTrialPlayers: trialPlayers, participantCorrections: corrections
-          } });
+          if (converted) await tx.matchParseResult.create({
+            select: { id: true },
+            data: {
+              matchDayId: match.id, rawText: match.rawText ?? "", parsedJson: converted.parsed,
+              modelName: "trial-identity-resolution", status: "NEEDS_REVIEW"
+            }
+          });
+          const saved = await tx.matchDay.update({
+            where: { id: match.id },
+            data: { draftTrialPlayers: trialPlayers, participantCorrections: corrections },
+            select: { updatedAt: true }
+          });
           resultVersion = saved.updatedAt;
         }
         await tx.trialResolution.create({ data: {

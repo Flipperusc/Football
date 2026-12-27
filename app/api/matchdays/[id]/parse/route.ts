@@ -70,6 +70,7 @@ async function recordFailedParse({
     if (updated.count === 0) return null;
 
     await tx.matchParseResult.create({
+      select: { id: true },
       data: {
         matchDayId,
         rawText,
@@ -202,6 +203,7 @@ export async function POST(request: Request, { params: routeParams }: { params: 
 
   parsed.parsed = applyParticipantCorrections(preserveConfirmedParticipants(parsed.parsed, matchDay.parseResults?.[0]?.parsedJson, effectiveTrials), corrections);
   const automaticTrials = assignAutomaticTrials(parsed.parsed, effectiveTrials, randomUUID);
+  const updatedAt = matchDay.updatedAt && nextMatchDayVersion(matchDay.updatedAt);
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -209,7 +211,7 @@ export async function POST(request: Request, { params: routeParams }: { params: 
         where: { id: params.id, type: body.matchType, updatedAt: matchDay.updatedAt },
         data: {
           rawText: body.rawText,
-          updatedAt: matchDay.updatedAt && nextMatchDayVersion(matchDay.updatedAt),
+          updatedAt,
           parseStatus: matchDay.confirmedAt ? "CONFIRMED" : "PARSED",
           ...(automaticTrials.length > effectiveTrials.length ? { draftTrialPlayers: automaticTrials } : {})
         }
@@ -222,6 +224,7 @@ export async function POST(request: Request, { params: routeParams }: { params: 
       }
 
       await tx.matchParseResult.create({
+        select: { id: true },
         data: {
           matchDayId: params.id,
           rawText: body.rawText,
@@ -241,5 +244,9 @@ export async function POST(request: Request, { params: routeParams }: { params: 
     return apiErrorResponse(error, "保存解析结果失败");
   }
 
-  return NextResponse.json(parsed);
+  // The confirmation page reads the committed result. Entry needs only the
+  // revision it owns and the availability indicator used by the admin shell.
+  return new URL(request.url).searchParams.get("view") === "entry"
+    ? NextResponse.json({ updatedAt, usedFallback: parsed.usedFallback })
+    : NextResponse.json(parsed);
 }

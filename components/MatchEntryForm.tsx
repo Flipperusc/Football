@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, App, Button, Form, Input, Select, Spin, Upload as AntUpload } from "antd";
 import { Plus, Save, Upload, Wand2, UsersRound } from "lucide-react";
@@ -109,6 +109,7 @@ function EntryEditor({ type, internalFormat, data, onCreated }: EntryProps & {
   const { seasons, match } = data;
   const [players, setPlayers] = useState(data.players);
   const [submitPhase, setSubmitPhase] = useState<SubmitPhase>("idle");
+  const [openingConfirmation, openConfirmation] = useTransition();
   const sending = useRef(false);
   const [recognizing, setRecognizing] = useState(false);
   const [recognizeSource, setRecognizeSource] = useState<RecognizeSource>("text");
@@ -132,7 +133,7 @@ function EntryEditor({ type, internalFormat, data, onCreated }: EntryProps & {
   const [roster] = useState(() => initialRoster(match));
   const [teamPlayers, setTeamPlayers] = useState(roster.teamPlayers);
   const [goalkeepers, setGoalkeepers] = useState(roster.goalkeepers);
-  const submitting = submitPhase !== "idle" || resolvingTrial;
+  const submitting = submitPhase !== "idle" || resolvingTrial || openingConfirmation;
   const parseElapsedSeconds = useElapsedSeconds(submitPhase === "parsing");
   const recognizeElapsedSeconds = useElapsedSeconds(recognizing);
   const [initialValues] = useState(() => ({
@@ -450,12 +451,14 @@ function EntryEditor({ type, internalFormat, data, onCreated }: EntryProps & {
 
       parseStarted = true;
       setSubmitPhase("parsing");
-      await requestJson(`/api/matchdays/${receipt.id}/parse`, {
+      const parsed = await requestJson<{ updatedAt?: string }>(`/api/matchdays/${receipt.id}/parse?view=entry`, {
         method: "POST",
         body: JSON.stringify({ rawText, matchType: type, internalFormat, matchDayVersion: receipt.updatedAt })
       });
+      if (parsed.updatedAt) setMatchDayVersion(parsed.updatedAt);
+      setPending(false);
       message.success(editingMatchDayId && !pending ? "重新解析完成，请确认结果" : "解析完成，请确认结果");
-      router.push(`/matchdays/${receipt.id}/confirm`);
+      openConfirmation(() => router.push(`/matchdays/${receipt.id}/confirm`));
     } catch (error) {
       const explanation = getRequestErrorMessage(error, parseStarted ? "解析比赛失败" : "保存比赛失败");
       if (error instanceof ApiRequestError && [404, 409].includes(error.status) && (editingMatchDayId || parseStarted)) {
@@ -472,6 +475,14 @@ function EntryEditor({ type, internalFormat, data, onCreated }: EntryProps & {
       sending.current = false;
       setSubmitPhase("idle");
     }
+  }
+
+  function submitLabel() {
+    if (openingConfirmation) return "正在打开确认页";
+    if (submitPhase === "saving") return "正在保存比赛信息";
+    if (submitPhase === "parsing") return `DeepSeek 解析中（${parseElapsedSeconds} 秒）`;
+    if (parseFailed) return "重新解析";
+    return editingMatchDayId && !pending ? "保存修改并重新解析" : "保存并解析";
   }
 
   const quickAliasPanel = (
@@ -768,18 +779,10 @@ function EntryEditor({ type, internalFormat, data, onCreated }: EntryProps & {
             type="primary"
             htmlType="submit"
             icon={<Wand2 size={16} />}
-            loading={submitPhase === "saving" || submitPhase === "parsing"}
+            loading={openingConfirmation || submitPhase === "saving" || submitPhase === "parsing"}
             disabled={submitting || recognizing || aliasSaving || !!conflict}
           >
-            {submitPhase === "saving"
-              ? "正在保存比赛信息"
-              : submitPhase === "parsing"
-                ? `DeepSeek 解析中（${parseElapsedSeconds} 秒）`
-                : parseFailed
-                  ? "重新解析"
-                  : editingMatchDayId && !pending
-                    ? "保存修改并重新解析"
-                    : "保存并解析"}
+            {submitLabel()}
           </Button>
           {!editingConfirmedMatch && (
             <Button icon={<Save size={16} />} onClick={saveDraft} loading={submitPhase === "draft"}
