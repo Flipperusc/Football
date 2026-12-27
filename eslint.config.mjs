@@ -1,7 +1,13 @@
 import next from "eslint-config-next";
 
 const config = [
-  { ignores: [".next/**", ".test-state/**", "next-env.d.ts"] },
+  {
+    // Additional checkouts and generated files have their own build context.
+    ignores: [
+      ".next/**", ".test-state/**", ".worktrees/**", ".pnpm-store/**", ".tmp/**",
+      "coverage/**", "dist/**", "test-results/**", "playwright-report/**", "next-env.d.ts"
+    ]
+  },
   ...next,
   {
     rules: {
