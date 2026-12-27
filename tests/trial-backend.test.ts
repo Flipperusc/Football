@@ -1,3 +1,4 @@
+import { reversedSections } from "./support/section-rows";
 import { describe, expect, it } from "vitest";
 import { inspectInternalEvents } from "@/lib/match-events";
 import { internalParseResultSchema, matchedPlayerSchema } from "@/lib/ai/schemas";
@@ -45,11 +46,11 @@ function databaseFixture() {
     player: { findMany: vi.fn(async () => [{ id: "p", name: "正式", aliases: [] }]) },
     matchDay: { findUnique: vi.fn(async () => data), update: vi.fn(async (_args: { data: { participantCorrections: { rawName: string; playerId: string }[] } }) => data) },
     trialPlayer: { findMany: vi.fn(async () => data.trialPlayers), deleteMany: vi.fn(), upsert: vi.fn() },
-    goalEvent: { deleteMany: vi.fn(), create: vi.fn() },
+    goalEvent: { deleteMany: vi.fn(), createMany: vi.fn() },
     playerMatchdayPoint: { deleteMany: vi.fn(), createMany: vi.fn() },
     teamMatchdayResult: { deleteMany: vi.fn(), createMany: vi.fn() },
-    award: { deleteMany: vi.fn(), create: vi.fn() },
-    internalGame: { deleteMany: vi.fn(), create: vi.fn(async ({data}) => ({ ...data, id: "game" })) },
+    award: { deleteMany: vi.fn(), createMany: vi.fn() },
+    internalGame: { deleteMany: vi.fn(), createManyAndReturn: vi.fn(reversedSections) },
     teamAssignment: { deleteMany: vi.fn(), createMany: vi.fn() },
     matchParseResult: { create: vi.fn() }
   };
@@ -64,7 +65,7 @@ describe("trial persistence", () => {
     expect(pending.code).toBe("MATCH_EVENT_CONFIRMATION_REQUIRED");
     expect(f.tx.goalEvent.deleteMany).not.toHaveBeenCalled();
     await confirmMatchDay(f.prisma, { ...f.input, eventConfirmationToken: pending.confirmationToken });
-    expect(f.tx.goalEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ scorerId: null, scorerTrialPlayerId: trialId, assistPlayerId: "p", assistTrialPlayerId: null, teamColor: "BLUE" }) });
+    expect(f.tx.goalEvent.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ scorerId: null, scorerTrialPlayerId: trialId, assistPlayerId: "p", assistTrialPlayerId: null, teamColor: "BLUE" })] });
     expect(f.tx.goalEvent.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(f.tx.trialPlayer.deleteMany.mock.invocationCallOrder[0]);
     expect(f.tx.playerMatchdayPoint.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ playerId: "p" })], skipDuplicates: true });
   });
@@ -86,7 +87,7 @@ describe("trial persistence", () => {
     const pending = await confirmMatchDay(f.prisma, input).catch((e) => e);
     await confirmMatchDay(f.prisma, { ...input, eventConfirmationToken: pending.confirmationToken });
     expect(f.tx.playerMatchdayPoint.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ playerId: "p", basePoints: 3, bonusPoints: 3, totalPoints: 6 })], skipDuplicates: true });
-    expect(f.tx.award.create).toHaveBeenCalledWith({ data: expect.objectContaining({ playerId: "p", points: 2 }) });
+    expect(f.tx.award.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ playerId: "p", points: 2 })] });
   });
 });
 describe("trial parsing", () => {

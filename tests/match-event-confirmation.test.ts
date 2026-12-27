@@ -1,3 +1,4 @@
+import { reversedSections } from "./support/section-rows";
 import type { PrismaClient } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 import { confirmMatchDay } from "@/lib/server/confirm-matchday";
@@ -15,11 +16,11 @@ function fixture() {
   const tx = {
     matchDay: { findUnique: vi.fn(async () => matchDay), update: vi.fn(async () => ({ ...matchDay, goalEvents: [...goals], playerPoints: [...points] })) },
     player: { findMany: vi.fn(async () => assignments.map((row) => ({ id: row.playerId, name: row.playerId, aliases: [] }))) },
-    goalEvent: { deleteMany: vi.fn(async () => { goals.length = 0; }), create: vi.fn(async ({ data }) => { goals.push(data); return data; }) },
+    goalEvent: { deleteMany: vi.fn(async () => { goals.length = 0; }), createMany: vi.fn(async ({ data }) => { goals.push(...data); }) },
     playerMatchdayPoint: { deleteMany: vi.fn(async () => { points.length = 0; }), createMany: vi.fn(async ({ data }) => { points.push(...data); }) },
     teamMatchdayResult: { deleteMany: vi.fn(), createMany: vi.fn() },
-    award: { deleteMany: vi.fn(), create: vi.fn() },
-    internalGame: { deleteMany: vi.fn(), create: vi.fn(async ({ data }) => ({ ...data, id: `game-${data.sectionNo}` })) },
+    award: { deleteMany: vi.fn(), createMany: vi.fn() },
+    internalGame: { deleteMany: vi.fn(), createManyAndReturn: vi.fn(reversedSections) },
     matchParseResult: { create: vi.fn() }
   };
   const prisma = { $transaction: vi.fn(async (callback) => callback(tx)) } as unknown as PrismaClient;

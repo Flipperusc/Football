@@ -142,7 +142,9 @@ test("confirm and correct a four-team match, then verify the visitor rankings, r
     await expect(page.getByLabel("第6节A得分")).toHaveValue("1");
     const confirm = page.waitForResponse((r) => r.url().endsWith("/api" + matchPath + "/confirm"));
     await page.getByRole("button", { name: "确认入库", exact: true }).click();
-    expect((await confirm).ok()).toBeTruthy();
+    const receipt = await confirm;
+    expect(receipt.status()).toBe(204);
+    expect(receipt.headers()["preference-applied"]).toBe("return=minimal");
     await page.waitForURL("**" + matchPath + "/share");
     const results = await prisma.teamMatchdayResult.findMany({ where: { matchDayId }, orderBy: { rank: "asc" } });
     expect(results.map((row) => [row.teamColor, row.matchPoints])).toEqual([

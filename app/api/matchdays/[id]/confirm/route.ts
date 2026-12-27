@@ -13,6 +13,7 @@ export async function POST(request: Request, { params: routeParams }: { params: 
   const params = await routeParams;
   try {
     const body = confirmRequestSchema.parse(await request.json());
+    const minimal = request.headers.get("Prefer") === "return=minimal";
     const confirmed = await confirmMatchDay(prisma, {
       matchDayId: params.id,
       parsedJson: body.parsedJson,
@@ -22,7 +23,8 @@ export async function POST(request: Request, { params: routeParams }: { params: 
       trialPlayers: body.trialPlayers,
       manualTeamRanks: body.manualTeamRanks,
       saveAliases: body.saveAliases
-    });
+    }, minimal ? "minimal" : "full");
+    if (minimal) return new NextResponse(null, { status: 204, headers: { "Preference-Applied": "return=minimal" } });
     return NextResponse.json(confirmed);
   } catch (error) {
     if (error instanceof EventConfirmationRequired) {

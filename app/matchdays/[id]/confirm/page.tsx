@@ -424,12 +424,12 @@ function MatchReview({ day, directory, result }: { day: MatchDay; directory: Pla
       // A dialog edit needs a new proof for exactly the content the operator just approved.
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const response = await fetch(`/api/matchdays/${day.id}/confirm`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
           body: JSON.stringify({ parsedJson: parsed, matchDayVersion: matchDay.updatedAt,
             eventConfirmationToken: token, saveAliases: aliasDrafts, manualTeamRanks: ranks,
             ...(parsed.matchType === "internal" ? { teamAssignments: matchDay.assignments, trialPlayers: matchDay.trialPlayers ?? [] } : {}) })
         });
-        const payload = (await response.json().catch(() => ({}))) as {
+        const payload = (response.ok ? {} : await response.json().catch(() => ({}))) as {
           code?: string; message?: string; teamResults?: TeamRankingPreview[];
           exceptions?: EventException[]; confirmationToken?: string;
         };
