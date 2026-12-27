@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { seasonResponse } from "@/lib/server/season-response";
 import { z } from "zod";
 import { loadPlayerSeasonDetail } from "@/lib/server/stats";
 
@@ -11,7 +12,8 @@ export async function GET(
   const view = viewSchema.safeParse(new URL(request.url).searchParams.get("view"));
   if (!view.success) return NextResponse.json({ message: "球员视图无效" }, { status: 400 });
   const { seasonId, playerId } = await params;
-  const result = await loadPlayerSeasonDetail(seasonId, playerId, view.data === "summary");
-  if ("error" in result) return NextResponse.json({ message: result.error }, { status: 404 });
-  return NextResponse.json(result);
+  return seasonResponse(loadPlayerSeasonDetail(seasonId, playerId, view.data === "summary"), (result) => {
+    if ("error" in result) return NextResponse.json({ message: result.error }, { status: 404 });
+    return NextResponse.json(result);
+  });
 }

@@ -12,7 +12,7 @@ export async function GET(_: Request, { params: routeParams }: { params: Promise
       where: { id: params.id },
       include: { matchDays: true }
     });
-    if (!season) return NextResponse.json({ message: "Season not found" }, { status: 404 });
+    if (!season) return missing();
     return NextResponse.json(season);
   } catch (error) {
     return apiErrorResponse(error, "获取赛季失败");

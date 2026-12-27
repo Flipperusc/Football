@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
 import { GET as getPlayers } from "@/app/api/stats/season/[seasonId]/players/route";
+import { GET as getSeason } from "@/app/api/stats/season/[seasonId]/route";
 import { GET as getRankings } from "@/app/api/stats/season/[seasonId]/rankings/route";
 import { GET as getDetail } from "@/app/api/stats/season/[seasonId]/player/[playerId]/route";
 import { loadSeasonStats } from "@/lib/server/stats";
@@ -94,9 +95,24 @@ describe("admin stats queries", () => {
     expect((await getPlayers(request("?view=private"), { params })).status).toBe(400);
     expect((await getDetail(request("?view=private"), { params })).status).toBe(400);
     db.player.findUnique.mockResolvedValueOnce(null);
-    expect((await getDetail(request(), { params })).status).toBe(404);
+    const missing = await getDetail(request(), { params });
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).message).toContain("球员不存在");
     expect(db.matchDay.findMany).not.toHaveBeenCalled();
     db.season.findUnique.mockResolvedValue(null);
-    expect((await getRankings(request(), { params })).status).toBe(404);
+    for (const get of [getSeason, getPlayers, getRankings, getDetail]) {
+      const result = await get(request(), { params });
+      expect(result.status).toBe(404);
+      expect((await result.json()).message).toContain("赛季不存在");
+    }
+  });
+
+  it("reports database errors separately from an empty ranking or a missing season", async () => {
+    db.season.findUnique.mockRejectedValue(new Error("internal driver details"));
+    for (const get of [getSeason, getPlayers, getRankings, getDetail]) {
+      const result = await get(request(), { params });
+      expect(result.status).toBe(500);
+      expect(await result.json()).toEqual({ message: "加载赛季统计失败，请稍后重试" });
+    }
   });
 });

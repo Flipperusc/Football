@@ -17,7 +17,7 @@ export async function POST(request: Request, { params: routeParams }: { params: 
       select: { name: true }
     });
     if (!owner) {
-      return NextResponse.json({ message: "Player not found" }, { status: 404 });
+      return NextResponse.json({ message: "球员不存在或已删除，请刷新名单" }, { status: 404 });
     }
 
     await assertPlayerPayloadsAvailable(prisma, [

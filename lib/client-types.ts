@@ -155,10 +155,17 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(url, {
-    ...init,
-    headers
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, headers });
+  } catch (error) {
+    if (init?.signal?.aborted || !(error instanceof TypeError)) throw error;
+    const read = ["GET", "HEAD"].includes(init?.method?.toUpperCase() ?? "GET");
+    throw new ApiRequestError(
+      read ? "连接失败，请检查网络后重试" : "网络连接中断，未收到操作结果，请先核对最新数据再重试",
+      0, "NETWORK_ERROR"
+    );
+  }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     let message: string | undefined;

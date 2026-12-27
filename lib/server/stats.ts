@@ -288,8 +288,8 @@ export async function loadPlayerSeasonDetail(seasonId: string, playerId: string,
     prisma.season.findUnique({ where: { id: seasonId }, select: { id: true } }),
     prisma.player.findUnique({ where: { id: playerId }, include: { aliases: true } })
   ]);
-  if (!season) return { error: "Season not found" } as const;
-  if (!player) return { error: "Player not found" } as const;
+  if (!season) return { error: "赛季不存在或已删除，请重新选择赛季" } as const;
+  if (!player) return { error: "球员不存在或已删除，请刷新名单" } as const;
 
   const [records, adjustments] = await Promise.all([
     loadPlayerMatches(seasonId, playerId, summary),
