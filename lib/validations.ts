@@ -15,7 +15,7 @@ export const adminMatchQuerySchema = z.object({
   date: z.string().date().optional(),
   page: z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).default("1")
 }).strict();
-export const matchDayVersionSchema = z.string().datetime().optional();
+export const recordVersionSchema = z.string().datetime().optional();
 export const teamColorSchema = z.enum(["RED", "GREEN", "BLUE", "WHITE", "EXTERNAL"]);
 export const assignmentRoleSchema = z.enum(["PLAYER", "GOALKEEPER"]);
 export const statAdjustmentMetricSchema = z.enum([
@@ -96,14 +96,25 @@ const storedImageUrlSchema = z
   .transform((value) => normalizeImageUrl(value))
   .refine((value) => isAllowedStoredImageUrl(value), "Invalid image URL");
 
+const photoCaption = z.string().trim().max(100).nullable();
+const photoOrder = z.number().int().min(-2147483648).max(2147483647);
 export const teamPhotoCreateSchema = z.object({
   imageUrl: storedImageUrlSchema,
-  caption: z.string().trim().max(100).optional().nullable(),
-  sortOrder: z.number().int().default(0),
+  caption: photoCaption.optional(),
+  sortOrder: photoOrder.default(0),
   isActive: z.boolean().default(true)
 });
 
-export const teamPhotoUpdateSchema = teamPhotoCreateSchema.partial();
+export const teamPhotoUpdateSchema = teamPhotoCreateSchema.partial().extend({ version: recordVersionSchema });
+export const teamPhotoBatchSchema = z.object({
+  updates: z.array(z.object({
+    id: z.string().min(1).max(128),
+    version: z.string().datetime(),
+    caption: photoCaption,
+    sortOrder: photoOrder,
+    isActive: z.boolean()
+  }).strict()).min(1).refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length)
+});
 
 export const teamSettingUpdateSchema = z.object({
   logoUrl: storedImageUrlSchema.nullable()
@@ -152,7 +163,7 @@ export const resolveTrialSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   playerId: z.string().min(1).optional(),
   matchDayId: z.string().min(1).optional(),
-  matchDayVersion: z.string().datetime().optional(),
+  matchDayVersion: recordVersionSchema,
   parsedJson: z.unknown().optional(),
   participantCorrections: participantCorrectionsSchema.default([])
 }).refine((body) => Boolean(body.name) !== Boolean(body.playerId), "请选择创建正式姓名或匹配已有球员")
@@ -206,7 +217,7 @@ export const confirmRequestSchema = z.object({
   parsedJson: z.unknown(),
   trialPlayers: trialPlayersInputSchema.optional(),
   eventConfirmationToken: z.string().max(256).optional(),
-  matchDayVersion: z.string().datetime().optional(),
+  matchDayVersion: recordVersionSchema,
   teamAssignments: z.array(teamAssignmentInputSchema).optional(),
   manualTeamRanks: z
     .array(

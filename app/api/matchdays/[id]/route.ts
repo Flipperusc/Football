@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
-  matchDayUpdateSchema, matchDayVersionSchema, teamAssignmentInputSchema, trialPlayersInputSchema
+  matchDayUpdateSchema, recordVersionSchema, teamAssignmentInputSchema, trialPlayersInputSchema
 } from "@/lib/validations";
 import { assertTrialPlayerScope, replaceTrialPlayers } from "@/lib/server/trial-players";
 import { apiErrorResponse } from "@/lib/server/api-error";
@@ -79,7 +79,7 @@ export async function PATCH(request: Request, { params: routeParams }: { params:
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const versions = new URL(request.url).searchParams.getAll("version");
-  const version = matchDayVersionSchema.safeParse(versions[0]);
+  const version = recordVersionSchema.safeParse(versions[0]);
   if (!version.success || versions.length > 1) {
     return NextResponse.json({ message: "比赛版本无效，请刷新列表" }, { status: 400 });
   }

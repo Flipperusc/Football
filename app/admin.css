@@ -297,6 +297,8 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
   font-size: 13px;
 }
 .team-logo-upload-content img, .team-logo-upload-placeholder { width: 80px; height: 80px; object-fit: contain; border-radius: 50%; }
+.avatar-upload-preview { width: 64px; height: 64px; object-fit: cover; border-radius: 50%; }
+:is(.avatar-upload-field, .team-photo-upload-field) > .ant-btn { margin-top: 8px; }
 .team-photo-upload-placeholder { width: 92px; height: 76px; border-radius: 8px; }
 .team-photo-upload-preview, .team-photo-thumb {
   width: 124px;
@@ -308,6 +310,8 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
   background: #f8fafc;
 }
 .team-photo-upload-preview { width: 160px; height: 112px; object-fit: contain; }
+.photos-list .photo-dirty > .ant-table-cell { background: #f5f9ff; }
+.photos-list .ant-table-row.photo-dirty { background: #f5f9ff; }
 
 .player-cell, .profile-heading {
   display: flex;

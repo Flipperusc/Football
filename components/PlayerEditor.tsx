@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { App, AutoComplete, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Upload } from "antd";
+import { App, AutoComplete, Button, Checkbox, Form, Input, InputNumber, Modal, Select } from "antd";
 import { Save, UserPlus } from "lucide-react";
 import { getRequestErrorMessage, requestJson, type Player } from "@/lib/client-types";
-import { getDisplayImageUrl, normalizeImageUrl } from "@/lib/image-url";
+import { normalizeImageUrl } from "@/lib/image-url";
+import { AdminImageUpload } from "./AdminImageUpload";
 
 type PlayerFormValues = {
   name: string;
@@ -45,72 +46,6 @@ const positionOptions = [
   { value: "门将" }
 ];
 
-function AvatarUpload({ value, onChange }: { value?: string; onChange?: (value?: string) => void }) {
-  const { message } = App.useApp();
-  const previewUrl = getDisplayImageUrl(value);
-
-  return (
-    <div className="avatar-upload-field">
-      <Upload.Dragger
-        accept="image/*"
-        customRequest={(options) => {
-          const uploadFile = options.file;
-          if (!(uploadFile instanceof File)) {
-            options.onError?.(new Error("请选择本地图片文件"));
-            return;
-          }
-
-          const body = new FormData();
-          body.append("file", uploadFile);
-
-          fetch("/api/uploads/player-avatar", {
-            method: "POST",
-            body
-          })
-            .then(async (response) => {
-              if (!response.ok) {
-                const payload = (await response.json().catch(() => null)) as { message?: string } | null;
-                throw new Error(payload?.message ?? "头像上传失败");
-              }
-              return response.json() as Promise<{ url: string }>;
-            })
-            .then((payload) => {
-              onChange?.(payload.url);
-              options.onSuccess?.(payload);
-            })
-            .catch((error) => {
-              options.onError?.(error instanceof Error ? error : new Error("头像上传失败"));
-            });
-        }}
-        onChange={({ file }) => {
-          if (file.status === "error") message.error(file.error?.message ?? "上传头像失败");
-        }}
-        maxCount={1}
-        showUploadList={false}
-      >
-        <div className="avatar-upload-content">
-          {previewUrl ? (
-            <span className="admin-player-avatar admin-player-avatar-large">
-              <img src={previewUrl} alt="球员头像" />
-            </span>
-          ) : (
-            <span className="avatar-upload-placeholder">+</span>
-          )}
-          <div>
-            <strong>点击上传或拖入头像</strong>
-            <span>支持 JPG、PNG、WEBP、GIF，最大 5MB</span>
-          </div>
-        </div>
-      </Upload.Dragger>
-      {value ? (
-        <Button size="small" style={{ marginTop: 8 }} onClick={() => onChange?.(undefined)}>
-          移除头像
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
 export function PlayerEditor({ player, onClose, onSaved }: {
   player?: Player;
   onClose: () => void;
@@ -118,6 +53,8 @@ export function PlayerEditor({ player, onClose, onSaved }: {
 }) {
   const { message } = App.useApp();
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const busy = saving || uploading;
   const initial: PlayerFormValues = player ? {
     name: player.name,
     jerseyNumber: player.jerseyNumber ?? undefined,
@@ -129,7 +66,7 @@ export function PlayerEditor({ player, onClose, onSaved }: {
   } : { name: "", status: "ACTIVE" };
 
   async function save(values: PlayerFormValues) {
-    if (saving) return;
+    if (busy) return;
     setSaving(true);
     try {
       const aliases = player ? undefined : (values.aliasesText ?? "")
@@ -153,8 +90,8 @@ export function PlayerEditor({ player, onClose, onSaved }: {
   }
 
   return (
-    <Modal title={player ? "编辑球员" : "新增球员"} open closable={!saving} footer={null} width={560}
-      onCancel={() => { if (!saving) onClose(); }}>
+    <Modal title={player ? "编辑球员" : "新增球员"} open closable={!busy} footer={null} width={560}
+      onCancel={() => { if (!busy) onClose(); }}>
       <Form<PlayerFormValues> initialValues={initial} disabled={saving} layout="vertical" onFinish={save}>
         <div className="form-grid">
           <Form.Item name="name" label="姓名" rules={[{ required: true, whitespace: true, message: "请输入球员姓名" }]}>
@@ -172,12 +109,12 @@ export function PlayerEditor({ player, onClose, onSaved }: {
         </div>
         <JerseyNameFields />
         <Form.Item name="avatarUrl" label="头像">
-          <AvatarUpload />
+          <AdminImageUpload kind="player-avatar" disabled={saving} uploading={uploading} onUploading={setUploading} />
         </Form.Item>
         {!player && <Form.Item name="aliasesText" label="初始别名">
           <Input.TextArea rows={2} placeholder="用逗号或换行分隔" />
         </Form.Item>}
-        <Button type="primary" htmlType="submit" loading={saving}
+        <Button type="primary" htmlType="submit" loading={saving} disabled={uploading}
           icon={player ? <Save size={16} /> : <UserPlus size={16} />}>
           {player ? "保存" : "新增球员"}
         </Button>
