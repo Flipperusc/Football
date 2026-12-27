@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
+import Image from "next/image";
 import type { Player } from "@/lib/client-types";
 import { getDisplayImageUrl } from "@/lib/image-url";
 
@@ -21,20 +22,29 @@ function avatarLabel(name: string) {
   return Array.from(trimmed).slice(0, 2).join("");
 }
 
+// A single viewport observer serves the whole roster and all leaderboards.
+const waiting = new WeakMap<Element, () => void>();
+let observer: IntersectionObserver | undefined;
+
 function useNearViewport<T extends HTMLElement>(priority = false) {
-  const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (priority || seen || !ref.current) return;
+  const ref = useCallback((element: T | null) => {
+    if (priority || seen || !element) return;
     if (!window.IntersectionObserver) {
       setSeen(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setSeen(true);
+    observer ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) waiting.get(entry.target)?.();
+      }
     }, { rootMargin: "120px 0px" });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
+    waiting.set(element, () => setSeen(true));
+    observer.observe(element);
+    return () => {
+      observer?.unobserve(element);
+      waiting.delete(element);
+    };
   }, [priority, seen]);
   return { ref, ready: priority || seen };
 }
@@ -51,7 +61,8 @@ export function PublicPlayerAvatar({ player, className, showJersey, priority }: 
   return (
     <span ref={ref} className={className} style={avatarStyle(player.name)}>
       {ready && src && src !== failedSrc
-        ? <img src={src} alt="" fetchPriority={priority ? "high" : "auto"} onError={() => setFailedSrc(src)} />
+        ? <Image unoptimized width={showJersey ? 200 : 96} height={showJersey ? 200 : 96} src={src}
+            alt="" loading="eager" fetchPriority={priority ? "high" : "auto"} onError={() => setFailedSrc(src)} />
         : <span aria-hidden="true">{avatarLabel(player.name)}</span>}
       {showJersey && player.jerseyNumber ? <small className="public-jersey">#{player.jerseyNumber}</small> : null}
     </span>

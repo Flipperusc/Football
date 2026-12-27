@@ -1,42 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { getRequestErrorMessage, requestJson, type Season } from "@/lib/client-types";
+import type { Season } from "@/lib/client-types";
+import { useJsonQuery as useAdminQuery } from "@/lib/use-json-query";
 
-// Hide data from a previous URL immediately, even before the effect for a new filter runs.
-export function useAdminQuery<T>(url: string | null, revision = 0) {
-  const request = useMemo(() => ({ url, revision }), [url, revision]);
-  const [response, setResponse] = useState<{ request: typeof request; data?: T; error?: string }>();
-
-  useEffect(() => {
-    if (!request.url) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    requestJson<T>(request.url, { signal })
-      .then((data) => {
-        if (!signal.aborted) setResponse({ request, data });
-      })
-      .catch((error) => {
-        if (!signal.aborted) setResponse({ request, error: getRequestErrorMessage(error, "加载失败，请重试") });
-      });
-    return () => controller.abort();
-  }, [request]);
-
-  const loading = !!url && response?.request !== request;
-  return {
-    loading,
-    data: response?.request.url === url ? response.data : undefined,
-    // Global counters can remain visible while the filtered list is loading.
-    lastData: response?.data,
-    error: response?.request === request ? response.error : undefined,
-    updateData(update: (current: T) => T) {
-      setResponse((current) => current?.request === request && current.data !== undefined
-        ? { request, data: update(current.data) }
-        : current);
-    }
-  };
-}
+export { useAdminQuery };
 
 export function replaceAdminFilters(values: Record<string, string | undefined>) {
   const url = new URL(window.location.href);

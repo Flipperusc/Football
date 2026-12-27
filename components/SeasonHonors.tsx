@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Button, Modal, Spin } from "antd";
 import { CalendarCheck2, ChevronDown, Hand, Handshake, Medal, RefreshCw, Shield, Target, Trophy } from "lucide-react";
 import { PublicPlayerAvatar } from "@/components/PublicPlayerAvatar";
-import { requestJson, type Season } from "@/lib/client-types";
+import type { Season } from "@/lib/client-types";
+import { useJsonQuery } from "@/lib/use-json-query";
 import type { SeasonHonor } from "@/lib/stats/season-honors";
 
 type HonorsResponse = {
@@ -40,37 +41,19 @@ function Honor({ honor }: { honor: SeasonHonor }) {
 }
 
 function HonorsContent() {
-  const [data, setData] = useState<HonorsResponse>();
-  const [requested, setRequested] = useState<string>();
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const active = useRef<AbortController | undefined>(undefined);
-
-  async function load(id?: string) {
-    active.current?.abort();
-    const controller = new AbortController();
-    active.current = controller;
-    setRequested(id);
-    setStatus("loading");
-    try {
-      const query = id ? "?seasonId=" + encodeURIComponent(id) : "";
-      const result = await requestJson<HonorsResponse>("/api/public/honors" + query, {
-        signal: controller.signal, cache: "no-store"
-      });
-      if (controller.signal.aborted) return;
-      setData(result);
-      setRequested(result.selectedSeasonId ?? undefined);
-      setStatus("ready");
-    } catch {
-      if (!controller.signal.aborted) setStatus("error");
-    }
-  }
-
-  useEffect(() => {
-    void load();
-    return () => active.current?.abort();
-  }, []);
-
+  const [seasonId, setSeasonId] = useState<string>();
+  const [revision, setRevision] = useState(0);
+  const query = seasonId ? "?seasonId=" + encodeURIComponent(seasonId) : "";
+  const result = useJsonQuery<HonorsResponse>("/api/public/honors" + query, revision, "no-store");
+  const status = result.loading ? "loading" : result.error ? "error" : "ready";
+  const data = result.lastData;
+  const requested = result.data?.selectedSeasonId ?? seasonId ?? data?.selectedSeasonId ?? undefined;
   const selected = data?.seasons.find((season) => season.id === requested);
+
+  function refresh() {
+    setSeasonId(requested);
+    setRevision((n) => n + 1);
+  }
   return (
     <>
       <div className="honors-controls">
@@ -79,7 +62,7 @@ function HonorsContent() {
             <span>{selected.name}</span>
             <small>{selected.startDate.slice(0, 10)} 至 {selected.endDate.slice(0, 10)}</small>
             <ChevronDown size={18} aria-hidden />
-            <select aria-label="选择荣誉赛季" value={requested} onChange={(event) => void load(event.target.value)}>
+            <select aria-label="选择荣誉赛季" value={requested} onChange={(event) => setSeasonId(event.target.value)}>
               {data?.seasons.map((season) => (
                 <option key={season.id} value={season.id}>
                   {season.name}（{season.startDate.slice(0, 10)} 至 {season.endDate.slice(0, 10)}）
@@ -88,7 +71,7 @@ function HonorsContent() {
             </select>
           </label>
         )}
-        <button type="button" disabled={status === "loading"} aria-label="刷新荣誉" onClick={() => void load(requested)}>
+        <button type="button" disabled={status === "loading"} aria-label="刷新荣誉" onClick={refresh}>
           <RefreshCw size={18} />刷新
         </button>
         <p>仅统计本届队内赛，最高成绩相同者并列</p>
@@ -98,7 +81,7 @@ function HonorsContent() {
       ) : status === "error" ? (
         <div className="honors-status" role="alert">
           暂时无法获取历届荣誉
-          <Button onClick={() => void load(requested)}>重新加载</Button>
+          <Button onClick={refresh}>重新加载</Button>
         </div>
       ) : !selected ? (
         <div className="honors-status"><Trophy size={32} />还没有已结束的赛季</div>
