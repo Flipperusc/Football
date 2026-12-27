@@ -31,18 +31,23 @@ function player(id: string, name: string) {
   };
 }
 
-function requestWithNames(names: string[]) {
+function requestWithPlayers(players: { name: string; aliases?: { alias: string }[] }[]) {
   return new Request("http://localhost/api/players/bulk", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ players: names.map((name) => ({ name })) })
+    body: JSON.stringify({ players })
   });
+}
+
+function requestWithNames(names: string[]) {
+  return requestWithPlayers(names.map((name) => ({ name })));
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   db.storedPlayers.clear();
   db.player.findMany.mockResolvedValue([]);
+  db.playerAlias.create.mockResolvedValue({});
   db.player.create.mockImplementation(async ({ data }: { data: { name: string } }) => {
     const created = player(`created-${db.storedPlayers.size + 1}`, data.name);
     db.storedPlayers.set(created.id, created);
@@ -55,6 +60,38 @@ beforeEach(() => {
 });
 
 describe("bulk player identity matching", () => {
+  it("preserves skip reasons and order, and releases a rejected row's other aliases", async () => {
+    db.player.findMany.mockResolvedValue([
+      { ...player("inactive", "老队员"), status: "INACTIVE", aliases: [{ alias: "老战友" }] }
+    ]);
+    const response = await POST(requestWithPlayers([
+      { name: "甲", aliases: [{ alias: "小甲" }] },
+      { name: " 小甲 " },
+      { name: "不录入", aliases: [{ alias: "候选" }, { alias: "老战友" }] },
+      { name: "侯同学", aliases: [{ alias: "候选" }] },
+      { name: "自己", aliases: [{ alias: "自己" }] },
+      { name: "老战友" }, { name: " 甲 " }, { name: "老队员" }
+    ]));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.created.map((row: { name: string }) => row.name)).toEqual(["甲", "侯同学"]);
+    expect(result.skipped).toEqual([
+      { name: "老战友", reason: "球员已存在", existingPlayerId: "inactive", existingName: "老队员" },
+      { name: "甲", reason: "名单中重复" },
+      { name: "老队员", reason: "球员已存在", existingPlayerId: "inactive", existingName: "老队员" },
+      { name: "小甲", reason: "球员名称“小甲”已被球员“甲”作为别名使用。" },
+      { name: "不录入", reason: "球员别名“老战友”已被球员“老队员”使用。" },
+      { name: "自己", reason: "球员别名不能与球员名称“自己”相同。" }
+    ]);
+  });
+
+  it("does not start a transaction when all names are taken", async () => {
+    db.player.findMany.mockResolvedValue([player("p", "甲")]);
+    const result = await POST(requestWithNames(["甲", "甲"]));
+    expect(await result.json()).toMatchObject({ created: [], skipped: [{ name: "甲" }, { name: "甲" }] });
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
   it("creates bobo when only the case-distinct BOBO already exists", async () => {
     db.player.findMany.mockResolvedValue([player("existing", "BOBO")]);
 
