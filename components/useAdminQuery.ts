@@ -27,7 +27,14 @@ export function useAdminQuery<T>(url: string | null, revision = 0) {
   return {
     loading,
     data: response?.request.url === url ? response.data : undefined,
-    error: response?.request === request ? response.error : undefined
+    // Global counters can remain visible while the filtered list is loading.
+    lastData: response?.data,
+    error: response?.request === request ? response.error : undefined,
+    updateData(update: (current: T) => T) {
+      setResponse((current) => current?.request === request && current.data !== undefined
+        ? { request, data: update(current.data) }
+        : current);
+    }
   };
 }
 

@@ -6,6 +6,15 @@ export const aliasTypeSchema = z.enum(["NICKNAME", "TYPO", "SHORT_NAME", "MANUAL
 export const seasonStatusSchema = z.enum(["ACTIVE", "ENDED"]);
 export const matchTypeSchema = z.enum(["INTERNAL", "EXTERNAL"]);
 export const internalFormatSchema = z.enum(["THREE_TEAM", "FOUR_TEAM"]);
+export const parseStatusSchema = z.enum(["PENDING", "PARSED", "CONFIRMED", "FAILED"]);
+export const adminMatchQuerySchema = z.object({
+  seasonId: z.string().trim().min(1).max(128).optional(),
+  format: internalFormatSchema.or(z.literal("EXTERNAL")).optional(),
+  status: parseStatusSchema.or(z.literal("OPEN")).optional(),
+  date: z.string().date().optional(),
+  page: z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).default("1")
+}).strict();
+export const matchDayVersionSchema = z.string().datetime().optional();
 export const teamColorSchema = z.enum(["RED", "GREEN", "BLUE", "WHITE", "EXTERNAL"]);
 export const assignmentRoleSchema = z.enum(["PLAYER", "GOALKEEPER"]);
 export const statAdjustmentMetricSchema = z.enum([
@@ -157,7 +166,7 @@ export const matchDayUpdateSchema = z.object({
   seasonId: z.string().min(1).optional(),
   date: z.coerce.date().optional(),
   rawText: z.string().optional().nullable(),
-  parseStatus: z.enum(["PENDING", "PARSED", "CONFIRMED", "FAILED"]).optional(),
+  parseStatus: parseStatusSchema.optional(),
   participantCorrections: participantCorrectionsSchema.optional(),
   trialPlayers: trialPlayersInputSchema.optional(),
   assignments: z.array(teamAssignmentInputSchema).optional()

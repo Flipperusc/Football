@@ -8,7 +8,7 @@ import { RefreshCw, Search } from "lucide-react";
 import { replaceAdminFilters, useAdminQuery, useAdminSeason } from "@/components/useAdminQuery";
 import type { PlayerStats } from "@/lib/client-types";
 import { filterPlayersByName } from "@/lib/player-search";
-import { AVERAGE_RANKING_MIN_APPEARANCES } from "@/lib/stats/ranking-eligibility";
+import { AVERAGE_RANKING_MIN_APPEARANCES, meetsAverageRankingAttendance } from "@/lib/stats/ranking-eligibility";
 import { rankSeasonPlayers, type SeasonRankingKey } from "@/lib/stats/season-rankings";
 
 const tabs = [
@@ -36,6 +36,21 @@ function metric(title: string, dataIndex: keyof PlayerStats, highlight = false):
   };
 }
 
+function averageColumns(points: boolean): ColumnsType<PlayerStats> {
+  const key = points ? "pointsPerInternalAppearance" : "goalsPerAppearance";
+  const attendance = points ? "internalAppearances" : "totalAppearances";
+  const label = points ? "队内出勤" : "总出勤";
+  return [
+    {
+      ...metric(points ? "场均积分" : "场均进球", key, true),
+      render: (value: number, row) => (
+        <>{value.toFixed(2)}<small className="board-attendance">{label} {row[attendance]} 场</small></>
+      )
+    },
+    { ...metric(label, attendance), responsive: ["md"] }
+  ];
+}
+
 const boardMetrics: Record<Board, ColumnsType<PlayerStats>> = {
   all: [
     metric("总进球", "totalGoals", true), metric("总助攻", "totalAssists"), metric("总出勤", "totalAppearances"),
@@ -55,10 +70,8 @@ const boardMetrics: Record<Board, ColumnsType<PlayerStats>> = {
     metric("场均积分", "pointsPerInternalAppearance")
   ],
   bestDefenders: [metric("次数", "bestDefenderAwards", true)],
-  goalsPerAppearance: [metric("场均进球", "goalsPerAppearance", true), metric("总出勤", "totalAppearances")],
-  pointsPerInternalAppearance: [
-    metric("场均积分", "pointsPerInternalAppearance", true), metric("队内出勤", "internalAppearances")
-  ]
+  goalsPerAppearance: averageColumns(false),
+  pointsPerInternalAppearance: averageColumns(true)
 };
 
 function SeasonRankings() {
@@ -99,7 +112,7 @@ function SeasonRankings() {
   ];
   if (board !== "all") {
     columns.unshift({
-      title: "排名", width: 68,
+      title: "排名", width: 62,
       render: (_, row) => {
         const rank = ranks.get(row.playerId);
         return <span className="rank-number" data-rank={rank}>{rank}</span>;
@@ -113,9 +126,13 @@ function SeasonRankings() {
   }
   const refresh = () => setRevision((n) => n + 1);
   const scope = isPointsRate ? "队内出勤" : "总出勤";
-  const minWidth = board === "all" ? 1560 : board === "goalkeepers" ? 760 : isAverage ? 430 : 300;
-  const empty = query.trim() ? "本榜没有匹配的球员"
-    : isAverage ? "暂无符合出勤和得分条件的球员" : board === "goalkeepers" ? "暂无位置为门将的球员" : "暂无球员";
+  const minWidth = board === "all" ? 1560 : board === "goalkeepers" ? 760 : undefined;
+  let empty = board === "goalkeepers" ? "暂无位置为门将的球员" : "暂无球员";
+  if (query.trim()) empty = "本榜没有匹配的球员";
+  else if (isAverage && !rows.length) {
+    const eligible = players.data?.some((row) => meetsAverageRankingAttendance(row, isPointsRate ? "internal" : "all"));
+    empty = eligible ? "达标球员的场均值均未超过 0" : `暂无球员达到 ${AVERAGE_RANKING_MIN_APPEARANCES} 场出勤门槛`;
+  }
 
   return (
     <>
@@ -152,7 +169,7 @@ function SeasonRankings() {
                 </p>}
                 <Table rowKey="playerId" loading={loading} columns={columns}
                   dataSource={results} locale={{ emptyText: loading ? "加载中…" : empty }}
-                  scroll={{ x: minWidth }} pagination={{
+                  scroll={minWidth ? { x: minWidth } : undefined} pagination={{
                     current: Math.min(page, Math.ceil(results.length / 10) || 1), onChange: setPage,
                     pageSize: 10, hideOnSinglePage: true, showSizeChanger: false
                   }} />

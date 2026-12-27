@@ -2,7 +2,9 @@ import { assertParticipantCorrections } from "@/lib/server/participant-correctio
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { matchDayUpdateSchema, teamAssignmentInputSchema, trialPlayersInputSchema } from "@/lib/validations";
+import {
+  matchDayUpdateSchema, matchDayVersionSchema, teamAssignmentInputSchema, trialPlayersInputSchema
+} from "@/lib/validations";
 import { assertTrialPlayerScope, replaceTrialPlayers } from "@/lib/server/trial-players";
 import { apiErrorResponse } from "@/lib/server/api-error";
 import { getInternalTeams, normalizeInternalFormat } from "@/lib/internal-match";
@@ -74,21 +76,25 @@ export async function PATCH(request: Request, { params: routeParams }: { params:
   } catch (error) { return apiErrorResponse(error, "保存比赛日失败"); }
 }
 
-export async function DELETE(_: Request, { params: routeParams }: { params: Promise<{ id: string }> }) {
-  const params = await routeParams;
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const versions = new URL(request.url).searchParams.getAll("version");
+  const version = matchDayVersionSchema.safeParse(versions[0]);
+  if (!version.success || versions.length > 1) {
+    return NextResponse.json({ message: "比赛版本无效，请刷新列表" }, { status: 400 });
+  }
+
   try {
-    const matchDay = await prisma.matchDay.findUnique({
-      where: { id: params.id },
-      select: { id: true }
+    // Compare and delete atomically. Older API clients can still omit the version.
+    const result = await prisma.matchDay.deleteMany({
+      where: { id, updatedAt: version.data ? new Date(version.data) : undefined }
     });
-
-    if (!matchDay) {
-      return NextResponse.json({ message: "\u6bd4\u8d5b\u5f55\u5165\u4e0d\u5b58\u5728\u6216\u5df2\u88ab\u5220\u9664" }, { status: 404 });
+    if (result.count) return NextResponse.json({ ok: true });
+    if (version.data && await prisma.matchDay.findUnique({ where: { id }, select: { id: true } })) {
+      return NextResponse.json({ message: "这场比赛已被更新，请核对最新内容后再删除" }, { status: 409 });
     }
-
-    await prisma.matchDay.delete({ where: { id: params.id } });
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    return apiErrorResponse(error, "\u5220\u9664\u6bd4\u8d5b\u5f55\u5165\u5931\u8d25");
+    return NextResponse.json({ message: "比赛录入不存在或已被删除" }, { status: 404 });
+  } catch {
+    return NextResponse.json({ message: "删除比赛录入失败，请刷新后重试" }, { status: 500 });
   }
 }

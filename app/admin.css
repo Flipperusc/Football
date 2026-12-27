@@ -169,6 +169,66 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
 .metric-card svg { color: var(--accent); }
 .metric-card strong { display: block; font-size: 30px; line-height: 1.25; margin-top: 4px; }
 .dashboard-metrics .metric-card:last-child strong, .score-column { color: #1056d9; font-weight: 700; }
+.dashboard-metrics .metric-card {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-metrics .metric-card + .metric-card { border-inline-start: 1px solid var(--line); }
+.dashboard-metrics .metric-card:hover :is(span, strong) { color: #104bc9; }
+.match-management .panel-heading { margin-bottom: 12px; }
+.match-scope {
+  display: grid;
+  grid-template-columns: minmax(150px, 232px) minmax(120px, 148px) minmax(148px, 174px) auto;
+  justify-content: start;
+  align-items: center;
+  gap: 10px;
+}
+.match-scope .ant-input { min-width: 0; color-scheme: light; }
+.match-date { position: relative; min-width: 0; }
+.match-date input { width: 100%; }
+.match-date span {
+  position: absolute;
+  inset: 2px 31px 2px 8px;
+  display: flex;
+  align-items: center;
+  padding-left: 4px;
+  background: white;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.match-date:focus-within span { display: none; }
+.match-status-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 14px; }
+.match-status-filters button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 5px 10px;
+  min-height: 34px;
+  color: #425a79;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.match-status-filters button:hover { color: #0f4bbf; background: #f3f7ff; }
+.match-status-filters button[aria-pressed="true"] { background: #eaf1ff; color: #0b4dc0; font-weight: 700; border-color: #adc8fb; }
+.match-status-filters button span { font-variant-numeric: tabular-nums; font-size: 13px; }
+.admin-content :is(button, a):focus-visible { outline: 2px solid #1156cd; outline-offset: 3px; }
+.admin-content :is(.ant-input, input) { caret-color: #104bc9; }
+.admin-content .ant-input::placeholder, .admin-content .ant-select-selection-placeholder { color: #64748b; }
+.admin-content :is(.ant-table-cell, .ant-pagination) { font-variant-numeric: tabular-nums; }
+.admin-content .ant-table-content { scrollbar-color: #a9b9d0 #f4f7fc; }
+.admin-content ::selection { color: #092252; background: #c8defc; }
 .rank-number {
   font-size: 16px;
   font-weight: 800;
@@ -245,9 +305,14 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
 .board-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .board-tools .ant-input-affix-wrapper { width: min(260px, 100%); }
 .board-tools .ant-segmented { margin-inline-start: auto; }
-.board-rule { margin: 0 0 12px; line-height: 1.6; }
+.admin-content .rankings-panel .board-rule { margin: 0 0 12px; line-height: 1.6; }
 .board-player { display: inline-block; min-height: 24px; overflow-wrap: anywhere; }
 .board-player > span { color: #495f80; font-size: 13px; font-weight: 500; margin-inline-end: 6px; font-variant-numeric: tabular-nums; }
+.board-attendance { display: none; }
+@media (max-width: 767px) {
+  .board-attendance { display: block; color: #495f80; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .board-tools .ant-input-affix-wrapper { min-height: 42px; }
+}
 
 /* Match entry and lineup review */
 .entry-info {
@@ -389,6 +454,13 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
   .admin-content .ant-table .ant-table-cell { padding-inline: 12px; }
   .metric-grid { grid-auto-flow: row; grid-template-columns: 1fr 1fr; gap: 18px 0; }
   .metric-card:nth-child(odd) { border-left: none; }
+  .dashboard-metrics .metric-card:nth-child(odd) { border-left: 0; }
+  .match-scope { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 8px; }
+  .match-scope :is(.ant-select, .ant-input) { height: 44px; }
+  .match-status-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  .match-status-filters button { min-height: 42px; padding: 4px 1px; gap: 4px; font-size: 13px; }
+  .matches-list .ant-table-pagination { flex-wrap: wrap; gap: 4px; justify-content: center; }
+  .matches-list .ant-table-pagination > li { margin-inline-end: 0; }
   .metric-card strong { font-size: 26px; }
   .metric-card span { font-size: 13px; }
   .profile-heading { align-items: flex-start; gap: 12px; }
