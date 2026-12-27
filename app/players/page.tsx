@@ -11,7 +11,7 @@ import { PlayerBulkImport } from "@/components/PlayerBulkImport";
 import { PlayerEditor } from "@/components/PlayerEditor";
 import { PlayerAdjustmentModal } from "@/components/PlayerAdjustmentModal";
 import { useAdminQuery } from "@/components/useAdminQuery";
-import { getRequestErrorMessage, requestJson, type Player } from "@/lib/client-types";
+import { ApiRequestError, getRequestErrorMessage, requestJson, type Player } from "@/lib/client-types";
 import { filterPlayersByName } from "@/lib/player-search";
 
 type Alias = NonNullable<Player["aliases"]>[number];
@@ -72,11 +72,13 @@ export default function PlayersPage() {
     if (busy || roster.loading) return;
     setBusy(player.id);
     try {
-      await requestJson(`/api/players/${player.id}`, { method: "DELETE" });
+      const version = player.updatedAt ? "?version=" + encodeURIComponent(player.updatedAt) : "";
+      await requestJson(`/api/players/${player.id}${version}`, { method: "DELETE" });
       roster.updateData((rows) => rows.filter((row) => row.id !== player.id));
       message.success(`已删除球员“${player.name}”`);
     } catch (error) {
       message.error(getRequestErrorMessage(error, "删除球员失败"));
+      if (error instanceof ApiRequestError && (error.status === 404 || error.code === "PLAYER_CHANGED")) refresh();
     } finally {
       setBusy(undefined);
     }
@@ -241,7 +243,7 @@ export default function PlayersPage() {
         <PlayerBulkImport onImported={() => { setImporting(false); refresh(); }} />
       </Modal>
       {editing && <PlayerEditor player={editing === "new" ? undefined : editing}
-        onClose={() => setEditing(null)} onSaved={saved} />}
+        onClose={() => setEditing(null)} onSaved={saved} onStale={refresh} />}
       {adjusting && <PlayerAdjustmentModal player={adjusting} onClose={() => setAdjusting(null)} />}
     </>
   );

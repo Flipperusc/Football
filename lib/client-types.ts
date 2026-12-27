@@ -3,6 +3,7 @@ import type { StatAdjustmentMetric, StatAdjustmentOperation } from "@/lib/stat-a
 
 export type Player = {
   id: string;
+  updatedAt?: string;
   name: string;
   jerseyNumber?: number | null;
   jerseyName?: string | null;

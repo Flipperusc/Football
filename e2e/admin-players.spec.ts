@@ -6,6 +6,92 @@ import { signInAdmin } from "./support/admin";
 const db = new PrismaClient({ datasources: { db: { url: process.env.E2E_DATABASE_URL } } });
 test.afterAll(() => db.$disconnect());
 
+test("merge only edited profile fields and reject stale or linked deletion", async ({ page }, info) => {
+  const name = "周林" + randomUUID().slice(0, 7);
+  const player = await db.player.create({ data: { name, position: "前锋", jerseyNumber: 9, jerseyName: "" } });
+  const season = await db.season.create({ data: {
+    name: "校队联赛 " + name, startDate: new Date("2026-12-01"), endDate: new Date("2027-01-01")
+  } });
+  try {
+    await signInAdmin(page);
+    await page.goto("/players");
+    await page.getByLabel("搜索球员姓名或别名、印名或号码").fill(name);
+    const row = page.locator(`.players-list tr[data-row-key="${player.id}"]`);
+    await row.getByRole("button", { name: /编\s*辑/ }).click();
+    const dialog = page.getByRole("dialog");
+    const number = dialog.getByRole("spinbutton", { name: /号码/ });
+    const save = dialog.getByRole("button", { name: /保\s*存/, exact: true });
+    await number.fill("19");
+    await db.player.update({ where: { id: player.id }, data: { position: "门将" } });
+    const patch = () => page.waitForResponse((res) => res.request().method() === "PATCH");
+    const stale = patch();
+    await save.click();
+    expect((await stale).status()).toBe(409);
+    await expect(dialog.getByText(/位置（门将）/)).toBeVisible();
+    await expect(dialog.getByText(/号码（19）/)).toBeVisible();
+    await expect(number).toHaveValue("19");
+    await expect(save).toBeDisabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath("player-merge-390.png"), animations: "disabled" });
+    await dialog.getByRole("button", { name: "保留我的编辑" }).click();
+    await expect(number).toHaveValue("19");
+    await expect(dialog.getByRole("combobox", { name: "位置" })).toHaveValue("门将");
+    await expect(dialog.getByLabel("背面只印号码")).toBeChecked();
+    const merged = patch();
+    await save.click();
+    const saved = await merged;
+    expect(saved.ok()).toBeTruthy();
+    expect(saved.request().postDataJSON()).toEqual({ jerseyNumber: 19, version: expect.any(String) });
+    await expect(dialog).toBeHidden();
+    const readPlayer = () => db.player.findUniqueOrThrow({ where: { id: player.id } });
+    expect(await readPlayer()).toMatchObject({ position: "门将", jerseyNumber: 19, jerseyName: "" });
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await row.getByRole("button", { name: /编\s*辑/ }).click();
+    await number.fill("12");
+    await db.player.update({ where: { id: player.id }, data: { jerseyNumber: 20 } });
+    const sameField = patch();
+    await save.click();
+    expect((await sameField).status()).toBe(409);
+    await expect(dialog.getByText(/号码（20）/)).toBeVisible();
+    await expect(dialog.getByText(/号码（12）/)).toBeVisible();
+    await dialog.getByRole("button", { name: "使用最新资料" }).click();
+    await expect(number).toHaveValue("20");
+    const writes: string[] = [];
+    page.on("request", (request) => { if (request.method() === "PATCH") writes.push(request.url()); });
+    await save.click();
+    await expect(dialog).toBeHidden();
+    expect(writes).toHaveLength(0);
+    expect((await readPlayer()).jerseyNumber).toBe(20);
+
+    async function remove() {
+      await row.getByRole("button", { name: /删\s*除/, exact: true }).click();
+      const pending = page.waitForResponse((res) => res.request().method() === "DELETE");
+      await page.getByRole("button", { name: "确认删除" }).click();
+      return pending;
+    }
+    await db.player.update({ where: { id: player.id }, data: { position: "后卫" } });
+    const staleDelete = await remove();
+    expect(staleDelete.status()).toBe(409);
+    expect(await staleDelete.json()).toMatchObject({ code: "PLAYER_CHANGED" });
+    await expect(row).toContainText("后卫");
+    const match = await db.matchDay.create({ data: {
+      type: "EXTERNAL", seasonId: season.id, date: new Date("2026-12-20"),
+      assignments: { create: { playerId: player.id, teamColor: "EXTERNAL" } }
+    } });
+    const linked = await remove();
+    expect(linked.status()).toBe(409);
+    expect(await linked.json()).toMatchObject({ code: "PLAYER_IN_USE" });
+    expect(await readPlayer()).toMatchObject({ position: "后卫" });
+    await db.matchDay.delete({ where: { id: match.id } });
+    expect((await remove()).ok()).toBeTruthy();
+    await expect(row).toHaveCount(0);
+  } finally {
+    await db.season.delete({ where: { id: season.id } });
+    await db.player.deleteMany({ where: { id: player.id } });
+  }
+});
+
 test("manage aliases without roster reload and preview manual adjustments against concurrent changes", async ({ page }, info) => {
   const suffix = randomUUID().slice(0, 7);
   const name = "林川" + suffix;

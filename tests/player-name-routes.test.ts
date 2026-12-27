@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Prisma } from "@prisma/client";
 
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
@@ -7,6 +8,7 @@ const { prismaMock } = vi.hoisted(() => ({
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      deleteMany: vi.fn(),
       findUniqueOrThrow: vi.fn()
     },
     playerAlias: {
@@ -19,7 +21,7 @@ const { prismaMock } = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 
 import { POST as createPlayer } from "@/app/api/players/route";
-import { PATCH as renamePlayer } from "@/app/api/players/[id]/route";
+import { PATCH as renamePlayer, DELETE as deletePlayer } from "@/app/api/players/[id]/route";
 import { POST as createAlias } from "@/app/api/players/[id]/aliases/route";
 
 const players = [
@@ -79,6 +81,40 @@ describe("player name route conflicts", () => {
       where: { id: "player-a" }, data: { jerseyName, jerseyNumber: 17 }
     }));
     expect(prismaMock.playerAlias.create).not.toHaveBeenCalled();
+    expect(prismaMock.player.findMany).not.toHaveBeenCalled();
+  });
+
+  it("matches the expected profile version and refuses a stale change", async () => {
+    const version = "2026-12-25T10:00:00.000Z";
+    prismaMock.player.update.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
+      "outdated player", { code: "P2025", clientVersion: "test" }
+    ));
+    const response = await renamePlayer(
+      jsonRequest("http://localhost/api/players/player-a", "PATCH", { version, position: "前锋" }),
+      { params: Promise.resolve({ id: "player-a" }) }
+    );
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: "PLAYER_CHANGED" });
+    expect(prismaMock.player.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "player-a", updatedAt: new Date(version) }, data: { position: "前锋" }
+    }));
+    expect(prismaMock.player.findMany).not.toHaveBeenCalled();
+  });
+
+  it("checks all usage constraints in the same query as deletion", async () => {
+    const version = "2026-12-25T10:00:00.000Z";
+    prismaMock.player.deleteMany.mockResolvedValueOnce({ count: 1 });
+    const response = await deletePlayer(
+      new Request("http://localhost/api/players/player-a?version=" + version, { method: "DELETE" }),
+      { params: Promise.resolve({ id: "player-a" }) }
+    );
+    expect(response.ok).toBe(true);
+    const where = prismaMock.player.deleteMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ id: "player-a", updatedAt: new Date(version) });
+    for (const relation of ["assignments", "goals", "assists", "points", "awards", "statAdjustments"]) {
+      expect(where[relation]).toEqual({ none: {} });
+    }
+    expect(prismaMock.player.findUnique).not.toHaveBeenCalled();
   });
 
   it("rejects a new player whose name is an existing alias", async () => {

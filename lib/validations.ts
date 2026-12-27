@@ -46,7 +46,9 @@ export const playerCreateSchema = z.object({
     .optional()
 });
 
-export const playerUpdateSchema = playerCreateSchema.partial();
+export const playerUpdateSchema = playerCreateSchema.omit({ aliases: true }).partial().extend({
+  version: recordVersionSchema
+});
 
 export const playerListParseRequestSchema = z.object({
   rawText: z.string().min(1)
@@ -134,7 +136,7 @@ const seasonFields = z.object({
 const rangeIssue = { message: invalidSeasonRange, path: ["endDate"] };
 export const seasonCreateSchema = seasonFields.refine(isSeasonRangeValid, rangeIssue);
 export const seasonUpdateSchema = seasonFields.partial()
-  .extend({ version: z.string().datetime().optional() })
+  .extend({ version: recordVersionSchema })
   .refine(isSeasonRangeValid, rangeIssue);
 
 const recordCount = z.string().regex(/^\d{1,10}$/).transform(Number);

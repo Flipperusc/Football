@@ -1,42 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { App, AutoComplete, Button, Checkbox, Form, Input, InputNumber, Modal, Select } from "antd";
+import { Alert, App, AutoComplete, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Space } from "antd";
 import { Save, UserPlus } from "lucide-react";
-import { getRequestErrorMessage, requestJson, type Player } from "@/lib/client-types";
-import { normalizeImageUrl } from "@/lib/image-url";
+import { ApiRequestError, getRequestErrorMessage, requestJson, type Player } from "@/lib/client-types";
+import {
+  changedPlayerFields, playerChangeSummary, playerFields, playerFormValues, type PlayerFormValues
+} from "@/lib/player-edit";
 import { AdminImageUpload } from "./AdminImageUpload";
-
-type PlayerFormValues = {
-  name: string;
-  jerseyNumber?: number;
-  jerseyName?: string;
-  omitJerseyName?: boolean;
-  position?: string;
-  avatarUrl?: string;
-  status?: "ACTIVE" | "INACTIVE";
-  aliasesText?: string;
-};
 
 function JerseyNameFields() {
   const omit = Form.useWatch("omitJerseyName");
   return (
     <div className="form-grid" style={{ alignItems: "end" }}>
       <Form.Item name="jerseyName" label="球衣印名">
-        <Input disabled={omit} maxLength={32} placeholder="留空沿用球员姓名" />
+        <Input disabled={omit || undefined} maxLength={32} placeholder="留空沿用球员姓名" />
       </Form.Item>
       <Form.Item name="omitJerseyName" valuePropName="checked">
         <Checkbox>背面只印号码</Checkbox>
       </Form.Item>
     </div>
   );
-}
-
-function jerseyFields(values: PlayerFormValues) {
-  return {
-    jerseyNumber: values.jerseyNumber ?? null,
-    jerseyName: values.omitJerseyName ? "" : values.jerseyName?.trim() || null
-  };
 }
 
 const positionOptions = [
@@ -46,27 +30,39 @@ const positionOptions = [
   { value: "门将" }
 ];
 
-export function PlayerEditor({ player, onClose, onSaved }: {
+export function PlayerEditor({ player: opened, onClose, onSaved, onStale }: {
   player?: Player;
   onClose: () => void;
   onSaved: (player: Player) => void;
+  onStale: () => void;
 }) {
   const { message } = App.useApp();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [player, setPlayer] = useState(opened);
+  const [initial, setInitial] = useState(() => playerFormValues(opened));
+  const [conflict, setConflict] = useState<{ latest: Player; mine: ReturnType<typeof changedPlayerFields> }>();
+  const [deleted, setDeleted] = useState(false);
   const busy = saving || uploading;
-  const initial: PlayerFormValues = player ? {
-    name: player.name,
-    jerseyNumber: player.jerseyNumber ?? undefined,
-    jerseyName: player.jerseyName || undefined,
-    omitJerseyName: player.jerseyName === "",
-    position: player.position ?? undefined,
-    avatarUrl: player.avatarUrl ?? undefined,
-    status: player.status
-  } : { name: "", status: "ACTIVE" };
+  const blocked = deleted || !!conflict;
+
+  function review(keepMine: boolean) {
+    if (!conflict) return;
+    const { latest, mine } = conflict;
+    setPlayer(latest);
+    setInitial(playerFormValues(keepMine ? { ...latest, ...mine } : latest));
+    setConflict(undefined);
+  }
 
   async function save(values: PlayerFormValues) {
-    if (busy) return;
+    if (busy || blocked) return;
+    const fields = playerFields(values);
+    const changes = player ? changedPlayerFields(player, fields) : fields;
+    if (player && !Object.keys(changes).length) {
+      message.info("球员资料没有变化");
+      onClose();
+      return;
+    }
     setSaving(true);
     try {
       const aliases = player ? undefined : (values.aliasesText ?? "")
@@ -74,16 +70,23 @@ export function PlayerEditor({ player, onClose, onSaved }: {
         .map((alias) => ({ alias, aliasType: "MANUAL" }));
       const result = await requestJson<Player>(player ? `/api/players/${player.id}` : "/api/players", {
         method: player ? "PATCH" : "POST",
-        body: JSON.stringify({
-          name: values.name, ...jerseyFields(values), aliases,
-          position: values.position ?? null, avatarUrl: normalizeImageUrl(values.avatarUrl) || null,
-          status: values.status
-        })
+        body: JSON.stringify({ ...changes, aliases, version: player?.updatedAt })
       });
       message.success(player ? "已更新球员" : "已新增球员");
       onSaved(result);
     } catch (error) {
-      message.error(getRequestErrorMessage(error, "保存球员失败"));
+      if (player && error instanceof ApiRequestError && error.code === "PLAYER_CHANGED") {
+        onStale();
+        try {
+          const latest = await requestJson<Player>(`/api/players/${player.id}`);
+          setConflict({ latest, mine: changes });
+        } catch (readError) {
+          if (readError instanceof ApiRequestError && readError.status === 404) setDeleted(true);
+          else message.error("暂时无法读取最新资料，输入仍保留，请稍后再次保存");
+        }
+      } else {
+        message.error(getRequestErrorMessage(error, "保存球员失败"));
+      }
     } finally {
       setSaving(false);
     }
@@ -92,7 +95,23 @@ export function PlayerEditor({ player, onClose, onSaved }: {
   return (
     <Modal title={player ? "编辑球员" : "新增球员"} open closable={!busy} footer={null} width={560}
       onCancel={() => { if (!busy) onClose(); }}>
-      <Form<PlayerFormValues> initialValues={initial} disabled={saving} layout="vertical" onFinish={save}>
+      {deleted && <Alert type="warning" showIcon message="球员已被删除，本次输入仍可查看" />}
+      {conflict && player && (
+        <Alert type="warning" showIcon message="球员资料已更新" ref={(alert) => {
+          alert?.nativeElement?.scrollIntoView({ block: "nearest" });
+        }}
+          description={<Space direction="vertical" size={6}>
+            <div><strong>最新资料</strong>　{playerChangeSummary(player, conflict.latest) || "资料版本已更新"}</div>
+            <div><strong>我的编辑</strong>　{playerChangeSummary(player, { ...player, ...conflict.mine })}</div>
+            <span>保留编辑会用你的值覆盖同一字段，核对后再保存。</span>
+            <Space wrap>
+              <Button onClick={() => review(true)}>保留我的编辑</Button>
+              <Button onClick={() => review(false)}>使用最新资料</Button>
+            </Space>
+          </Space>} />
+      )}
+      <Form<PlayerFormValues> key={player?.updatedAt} initialValues={initial} disabled={saving || blocked}
+        layout="vertical" onFinish={save}>
         <div className="form-grid">
           <Form.Item name="name" label="姓名" rules={[{ required: true, whitespace: true, message: "请输入球员姓名" }]}>
             <Input placeholder="标准姓名" />
@@ -109,12 +128,12 @@ export function PlayerEditor({ player, onClose, onSaved }: {
         </div>
         <JerseyNameFields />
         <Form.Item name="avatarUrl" label="头像">
-          <AdminImageUpload kind="player-avatar" disabled={saving} uploading={uploading} onUploading={setUploading} />
+          <AdminImageUpload kind="player-avatar" disabled={saving || blocked} uploading={uploading} onUploading={setUploading} />
         </Form.Item>
         {!player && <Form.Item name="aliasesText" label="初始别名">
           <Input.TextArea rows={2} placeholder="用逗号或换行分隔" />
         </Form.Item>}
-        <Button type="primary" htmlType="submit" loading={saving} disabled={uploading}
+        <Button type="primary" htmlType="submit" loading={saving} disabled={busy || blocked}
           icon={player ? <Save size={16} /> : <UserPlus size={16} />}>
           {player ? "保存" : "新增球员"}
         </Button>
