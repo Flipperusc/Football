@@ -1,4 +1,5 @@
 import { MatchInputError } from "@/lib/server/match-input-error";
+import { lockMatchDay, nextMatchDayVersion } from "@/lib/server/matchday-version";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { parseResultSchema, type InternalParseResult, type ParseResult } from "@/lib/ai/schemas";
 import { unusedParticipantCorrections } from "@/lib/ai/participant-corrections";
@@ -230,7 +231,10 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
       ? applyManualTeamRanks(calculatedTeamResults, input.manualTeamRanks, format)
       : calculatedTeamResults;
 
+  const aliasesToSave = input.saveAliases ?? [];
+  const writesIdentity = aliasesToSave.length > 0;
   return prisma.$transaction(async (tx) => {
+    if (writesIdentity) await lockMatchDay(tx, input.matchDayId);
     const matchDay = await tx.matchDay.findUnique({
       where: { id: input.matchDayId },
       include: { assignments: true, trialPlayers: true }
@@ -254,7 +258,6 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
       const existingIds = new Set(existingPlayers.map((player) => player.id));
       if (formalIds.some((id) => !existingIds.has(id))) throw new MatchInputError("事件中的正式球员不存在，请重新加载后匹配球员");
     }
-    const aliasesToSave = input.saveAliases ?? [];
     const aliasesByOwner = new Map<string, string[]>();
     for (const { playerId, rawName } of aliasesToSave) {
       const names = aliasesByOwner.get(playerId);
@@ -452,11 +455,12 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
         participantCorrections: unusedParticipantCorrections(parsed, Array.isArray(matchDay.participantCorrections) ? participantCorrectionsSchema.parse(matchDay.participantCorrections) : []),
         draftAssignments: Prisma.DbNull,
         draftTrialPlayers: Prisma.DbNull,
+        updatedAt: matchDay.updatedAt && nextMatchDayVersion(matchDay.updatedAt),
         confirmedAt: new Date()
       }
     } satisfies Prisma.MatchDayUpdateArgs;
     return mode === "minimal"
       ? tx.matchDay.update({ ...write, select: { id: true, updatedAt: true } })
       : tx.matchDay.update({ ...write, include: confirmationDetails });
-  }, { isolationLevel: "Serializable" });
+  }, { isolationLevel: writesIdentity ? "ReadCommitted" : "Serializable" });
 }

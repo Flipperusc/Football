@@ -9,8 +9,9 @@ import { normalizeInternalFormat } from "@/lib/internal-match";
 import { matchRosterError } from "@/lib/matchday-roster";
 import { MatchDayChanged } from "@/lib/server/event-confirmation";
 import {
-  getEditorMatchDay, matchDayReceipt, matchDayRelations, nextMatchDayVersion, readMatchDraft
+  getEditorMatchDay, matchDayReceipt, matchDayRelations, readMatchDraft
 } from "@/lib/server/matchday-entry";
+import { nextMatchDayVersion } from "@/lib/server/matchday-version";
 
 type Context = { params: Promise<{ id: string }> };
 

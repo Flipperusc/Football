@@ -17,6 +17,7 @@ describe("confirmMatchDay identity preflight", () => {
       internalGame: vi.fn()
     };
     const tx = {
+      $queryRaw: vi.fn(),
       matchDay: {
         findUnique: vi.fn().mockResolvedValue({ id: "match-1", type: "EXTERNAL", assignments: [] })
       },
@@ -64,6 +65,8 @@ describe("confirmMatchDay identity preflight", () => {
       value: "共享名"
     } satisfies Partial<PlayerIdentityConflictError>);
 
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted" });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.matchDay.findUnique.mock.invocationCallOrder[0]);
     expect(formalDeletes.goalEvent).not.toHaveBeenCalled();
     expect(formalDeletes.playerMatchdayPoint).not.toHaveBeenCalled();
     expect(formalDeletes.teamMatchdayResult).not.toHaveBeenCalled();

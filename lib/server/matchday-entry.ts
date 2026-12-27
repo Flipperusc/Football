@@ -8,11 +8,6 @@ export const matchDayRelations = {
   season: true
 } as const;
 
-// Two writes can fall in the same millisecond. A receipt must identify one write.
-export function nextMatchDayVersion(previous: Date) {
-  return new Date(Math.max(Date.now(), previous.getTime() + 1));
-}
-
 export function readMatchDraft(day: { draftAssignments: unknown; draftTrialPlayers: unknown }) {
   return {
     assignments: Array.isArray(day.draftAssignments)

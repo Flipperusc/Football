@@ -8,7 +8,8 @@ import { parseMatchWithAi } from "@/lib/ai/deepseek";
 import { prisma } from "@/lib/prisma";
 import { apiErrorResponse } from "@/lib/server/api-error";
 import { parseRequestSchema, participantCorrectionsSchema } from "@/lib/validations";
-import { nextMatchDayVersion, readMatchDraft } from "@/lib/server/matchday-entry";
+import { readMatchDraft } from "@/lib/server/matchday-entry";
+import { nextMatchDayVersion } from "@/lib/server/matchday-version";
 import { normalizeInternalFormat } from "@/lib/internal-match";
 
 type MatchType = "INTERNAL" | "EXTERNAL";

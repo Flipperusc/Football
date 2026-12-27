@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchRosterError } from "@/lib/matchday-roster";
-import { nextMatchDayVersion } from "@/lib/server/matchday-entry";
+import { nextMatchDayVersion } from "@/lib/server/matchday-version";
 
 describe("entry validation", () => {
   const internal = { type: "INTERNAL", internalFormat: "THREE_TEAM" } as const;
