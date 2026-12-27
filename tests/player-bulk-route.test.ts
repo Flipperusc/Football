@@ -1,15 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Prisma } from "@prisma/client";
 
 const db = vi.hoisted(() => ({
-  storedPlayers: new Map<string, Record<string, unknown>>(),
-  player: {
-    findMany: vi.fn(),
-    create: vi.fn(),
-    findUniqueOrThrow: vi.fn()
-  },
-  playerAlias: {
-    create: vi.fn()
-  },
+  player: { findMany: vi.fn(), createManyAndReturn: vi.fn() },
+  playerAlias: { createManyAndReturn: vi.fn() },
   $transaction: vi.fn()
 }));
 
@@ -45,21 +39,47 @@ function requestWithNames(names: string[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.storedPlayers.clear();
   db.player.findMany.mockResolvedValue([]);
-  db.playerAlias.create.mockResolvedValue({});
-  db.player.create.mockImplementation(async ({ data }: { data: { name: string } }) => {
-    const created = player(`created-${db.storedPlayers.size + 1}`, data.name);
-    db.storedPlayers.set(created.id, created);
-    return created;
-  });
-  db.player.findUniqueOrThrow.mockImplementation(
-    async ({ where }: { where: { id: string } }) => db.storedPlayers.get(where.id)
+  db.player.createManyAndReturn.mockImplementation(async ({ data }: { data: { name: string }[] }) =>
+    data.map(({ name }, i) => player(`created-${i + 1}`, name)).reverse()
+  );
+  db.playerAlias.createManyAndReturn.mockImplementation(async ({ data }: { data: { alias: string }[] }) =>
+    data.map((row, i) => ({ ...row, id: `alias-${i}` })).reverse()
   );
   db.$transaction.mockImplementation(async (run: (tx: typeof db) => Promise<unknown>) => run(db));
 });
 
 describe("bulk player identity matching", () => {
+  it("maps reversed player and alias results by name with a single roster read", async () => {
+    const response = await POST(requestWithPlayers([
+      { name: "甲", aliases: [{ alias: "大甲" }, { alias: "小甲" }] },
+      { name: "乙" }, { name: "丙", aliases: [{ alias: "小丙" }] }
+    ]));
+    expect(await response.json()).toMatchObject({ created: [
+      { id: "created-1", name: "甲", aliases: [
+        { alias: "大甲", playerId: "created-1" }, { alias: "小甲", playerId: "created-1" }
+      ] },
+      { id: "created-2", name: "乙", aliases: [] },
+      { id: "created-3", name: "丙", aliases: [{ alias: "小丙", playerId: "created-3" }] }
+    ], skipped: [] });
+    expect(db.player.findMany).toHaveBeenCalledOnce();
+    expect(db.player.createManyAndReturn).toHaveBeenCalledOnce();
+    expect(db.playerAlias.createManyAndReturn).toHaveBeenCalledOnce();
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted" });
+  });
+
+  it("identifies the actual conflicting row after a concurrent import", async () => {
+    db.player.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([player("other", "乙")]);
+    db.player.createManyAndReturn.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
+      "simulated conflict", { code: "P2002", clientVersion: "test" }
+    ));
+    const response = await POST(requestWithNames(["甲", "乙"]));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "PLAYER_NAME_CONFLICT", value: "乙" });
+    expect(db.player.findMany).toHaveBeenCalledTimes(2);
+    expect(db.playerAlias.createManyAndReturn).not.toHaveBeenCalled();
+  });
+
   it("preserves skip reasons and order, and releases a rejected row's other aliases", async () => {
     db.player.findMany.mockResolvedValue([
       { ...player("inactive", "老队员"), status: "INACTIVE", aliases: [{ alias: "老战友" }] }
@@ -102,6 +122,7 @@ describe("bulk player identity matching", () => {
       created: [{ name: "bobo" }],
       skipped: []
     });
+    expect(db.playerAlias.createManyAndReturn).not.toHaveBeenCalled();
   });
 
   it("creates both A B and AB because internal whitespace is identity-significant", async () => {

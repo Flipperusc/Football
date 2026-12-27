@@ -107,54 +107,59 @@ function aliasEqualsNameConflict(value: string) {
   );
 }
 
+export function createIdentityValidator(
+  existing: readonly IdentityRecord[],
+  options: IdentityValidationOptions = {}
+) {
+  const stored = new Map<string, IdentityRecord[]>();
+  for (const record of existing) {
+    const owners = stored.get(record.value);
+    if (owners) owners.push(record);
+    else stored.set(record.value, [record]);
+  }
+
+  // Reserve each group only after every name and alias in it passes. A skipped
+  // player must not prevent a later row from using the other free aliases.
+  const accepted = new Map<string, IdentityRecord>();
+  return function reserve(candidates: readonly IdentityCandidate[]) {
+    const names = new Map<string, Set<string>>();
+    for (const row of candidates) {
+      if (row.kind !== "PLAYER_NAME") continue;
+      const values = names.get(row.ownerId);
+      if (values) values.add(row.value);
+      else names.set(row.ownerId, new Set([row.value]));
+    }
+    const pending = new Map<string, IdentityRecord>();
+    for (const candidate of candidates) {
+      const { value, kind, ownerId } = candidate;
+      if (kind === "ALIAS" && names.get(ownerId)?.has(value)) throw aliasEqualsNameConflict(value);
+
+      for (const record of stored.get(value) ?? []) {
+        if (record.ownerId === ownerId && record.kind === "PLAYER_NAME") {
+          if (kind === "PLAYER_NAME") continue;
+          throw aliasEqualsNameConflict(value);
+        }
+        if (options.allowExistingAliasForSameOwner && record.ownerId === ownerId &&
+            record.kind === "ALIAS" && kind === "ALIAS") continue;
+        throw conflictFor(candidate, record);
+      }
+      const earlier = accepted.get(value) ?? pending.get(value);
+      if (earlier) throw conflictFor(candidate, earlier);
+      pending.set(value, candidate);
+    }
+    for (const [value, record] of pending) accepted.set(value, record);
+  };
+}
+
 export function assertIdentityCandidatesAvailable(
   existing: readonly IdentityRecord[],
   candidates: readonly IdentityCandidate[],
   options: IdentityValidationOptions = {}
 ) {
-  const earlierCandidates: IdentityCandidate[] = [];
-
-  for (const candidate of candidates) {
-    if (candidate.kind === "ALIAS") {
-      const ownName = candidates.find(
-        (other) =>
-          other.ownerId === candidate.ownerId &&
-          other.kind === "PLAYER_NAME" &&
-          other.value === candidate.value
-      );
-      if (ownName) {
-        throw aliasEqualsNameConflict(candidate.value);
-      }
-    }
-
-    for (const record of existing) {
-      if (record.value !== candidate.value) continue;
-      if (record.ownerId === candidate.ownerId && record.kind === "PLAYER_NAME") {
-        if (candidate.kind === "PLAYER_NAME") continue;
-        throw aliasEqualsNameConflict(candidate.value);
-      }
-      if (
-        options.allowExistingAliasForSameOwner &&
-        record.ownerId === candidate.ownerId &&
-        record.kind === "ALIAS" &&
-        candidate.kind === "ALIAS"
-      ) {
-        continue;
-      }
-
-      throw conflictFor(candidate, record);
-    }
-
-    for (const record of earlierCandidates) {
-      if (record.value !== candidate.value) continue;
-      throw conflictFor(candidate, record);
-    }
-
-    earlierCandidates.push(candidate);
-  }
+  createIdentityValidator(existing, options)(candidates);
 }
 
-function candidateFromPayload(payload: PlayerIdentityPayload): IdentityCandidate[] {
+export function candidateFromPayload(payload: PlayerIdentityPayload): IdentityCandidate[] {
   return [
     {
       ownerId: payload.ownerId,
@@ -171,11 +176,7 @@ function candidateFromPayload(payload: PlayerIdentityPayload): IdentityCandidate
   ];
 }
 
-export async function assertPlayerPayloadsAvailable(
-  db: PlayerIdentityDb,
-  payloads: readonly PlayerIdentityPayload[],
-  options: IdentityValidationOptions = {}
-) {
+export async function loadPlayerIdentities(db: PlayerIdentityDb): Promise<IdentityRecord[]> {
   const players = await db.player.findMany({
     select: {
       id: true,
@@ -184,20 +185,17 @@ export async function assertPlayerPayloadsAvailable(
       aliases: { select: { alias: true } }
     }
   });
-  const existing: IdentityRecord[] = players.flatMap((player) => [
-    {
-      ownerId: player.id,
-      ownerName: player.name,
-      value: player.name,
-      kind: "PLAYER_NAME" as const
-    },
-    ...player.aliases.map((alias) => ({
-      ownerId: player.id,
-      ownerName: player.name,
-      value: alias.alias,
-      kind: "ALIAS" as const
-    }))
-  ]);
+  return players.flatMap((player) => candidateFromPayload({
+    ownerId: player.id, name: player.name, aliases: player.aliases
+  }));
+}
+
+export async function assertPlayerPayloadsAvailable(
+  db: PlayerIdentityDb,
+  payloads: readonly PlayerIdentityPayload[],
+  options: IdentityValidationOptions = {}
+) {
+  const existing = await loadPlayerIdentities(db);
   const candidates = payloads.flatMap(candidateFromPayload);
 
   assertIdentityCandidatesAvailable(existing, candidates, options);
@@ -231,19 +229,16 @@ function lateWriteConflict(candidate: IdentityCandidate) {
   );
 }
 
+export function isPlayerIdentityConflict(error: unknown) {
+  return (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") ||
+    (error instanceof Error && /(?:trigger|unique|duplicate)/i.test(error.message));
+}
+
 export function translatePlayerIdentityWriteError(
   error: unknown,
   candidates: readonly IdentityCandidate[]
 ): never {
-  const isPrismaUniqueError =
-    error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
-  const isTriggerUniquenessError =
-    error instanceof Error && /(?:trigger|unique|duplicate)/i.test(error.message);
   const candidate = candidates[0];
-
-  if ((isPrismaUniqueError || isTriggerUniquenessError) && candidate) {
-    throw lateWriteConflict(candidate);
-  }
-
+  if (candidate && isPlayerIdentityConflict(error)) throw lateWriteConflict(candidate);
   throw error;
 }

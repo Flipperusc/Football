@@ -27,6 +27,8 @@ test("import a roster with aliases in input order, and skip repeats without dupl
     });
     const { created, skipped } = await importPlayers(db, body);
     console.log("Prisma statements for 40 new players and 80 aliases", JSON.stringify(totals));
+    expect(totals.insert).toBe(2);
+    expect(totals.select).toBeLessThanOrEqual(2);
     expect(created.map((p) => p.name)).toEqual(players.map((p) => p.name));
     expect(skipped).toHaveLength(0);
     created.forEach((player, i) => {
@@ -43,6 +45,35 @@ test("import a roster with aliases in input order, and skip repeats without dupl
     expect(again.skipped).toHaveLength(players.length);
     expect(await db.player.count({ where })).toBe(players.length);
     expect(await db.playerAlias.count({ where: { player: where } })).toBe(players.length * 2);
+  } finally {
+    await db.player.deleteMany({ where });
+  }
+});
+
+test("a competing player name during alias insertion rolls back the whole import", async () => {
+  const prefix = "导入冲突" + randomUUID();
+  const alias = prefix + "占用名";
+  const body = playerBulkCreateSchema.parse({ players: [
+    { name: prefix + "甲", aliases: [{ alias: prefix + "空闲" }] },
+    { name: prefix + "乙", aliases: [{ alias }] }
+  ] });
+  const competing = db.$extends({
+    query: { playerAlias: {
+      async createManyAndReturn({ args, query }) {
+        // A different editor claims a name after the roster check, before
+        // the import can register the same value as the second player's alias.
+        await db.player.create({ data: { name: alias } });
+        return query(args);
+      }
+    } }
+  });
+  const where = { name: { startsWith: prefix } };
+  try {
+    await expect(importPlayers(competing as unknown as PrismaClient, body)).rejects.toMatchObject({
+      code: "PLAYER_ALIAS_USED_AS_NAME", status: 409, value: alias
+    });
+    expect(await db.player.findMany({ where, select: { name: true } })).toEqual([{ name: alias }]);
+    expect(await db.playerAlias.count({ where: { alias: { startsWith: prefix } } })).toBe(0);
   } finally {
     await db.player.deleteMany({ where });
   }

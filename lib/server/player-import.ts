@@ -1,180 +1,99 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import type { z } from "zod";
-import {
-  assertIdentityCandidatesAvailable,
-  assertPlayerPayloadsAvailable,
-  PlayerIdentityConflictError,
-  translatePlayerIdentityWriteError,
-  type IdentityCandidate,
-  type IdentityRecord
-} from "@/lib/server/player-identities";
 import type { playerBulkCreateSchema } from "@/lib/validations";
+import {
+  assertPlayerPayloadsAvailable,
+  candidateFromPayload,
+  createIdentityValidator,
+  isPlayerIdentityConflict,
+  loadPlayerIdentities,
+  PlayerIdentityConflictError,
+  type IdentityRecord
+} from "./player-identities";
 
-type CreateRow = {
-  ownerId: string;
-  name: string;
-  jerseyNumber?: number | null;
-  position?: string | null;
-  status: "ACTIVE" | "INACTIVE";
-  aliases?: { alias: string; aliasType: "NICKNAME" | "TYPO" | "SHORT_NAME" | "MANUAL" }[];
-};
+type ImportBody = z.infer<typeof playerBulkCreateSchema>;
+type Row = ImportBody["players"][number] & { ownerId: string };
+type Skip = { name: string; reason: string; existingPlayerId?: string; existingName?: string };
 
-function buildExistingLookup(
-  players: {
-    id: string;
-    name: string;
-    aliases: { alias: string }[];
-  }[]
-) {
-  const lookup = new Map<string, { id: string; name: string }>();
-  for (const player of players) {
-    const playerKey = player.name.trim();
-    if (playerKey) lookup.set(playerKey, { id: player.id, name: player.name });
-    for (const alias of player.aliases) {
-      const aliasKey = alias.alias.trim();
-      if (aliasKey) lookup.set(aliasKey, { id: player.id, name: player.name });
-    }
-  }
-  return lookup;
-}
+function planImport(existing: IdentityRecord[], players: ImportBody["players"]) {
+  // Import keys are exact after trimming. Recognition can be more permissive,
+  // but a manually reviewed name must retain case and internal whitespace.
+  const occupied = new Map(existing.map((item) => [item.value.trim(), item]));
+  const reserve = createIdentityValidator(existing);
+  const seen = new Set<string>();
+  const skipped: Skip[] = [];
+  const conflicts: Skip[] = [];
+  const accepted: Row[] = [];
 
-function identityCandidatesForRow(row: CreateRow): IdentityCandidate[] {
-  return [
-    {
-      ownerId: row.ownerId,
-      ownerName: row.name,
-      value: row.name,
-      kind: "PLAYER_NAME"
-    },
-    ...(row.aliases ?? []).map((item) => ({
-      ownerId: row.ownerId,
-      ownerName: row.name,
-      value: item.alias,
-      kind: "ALIAS" as const
-    }))
-  ];
-}
-
-export async function importPlayers(prisma: PrismaClient, body: z.infer<typeof playerBulkCreateSchema>) {
-  const existingPlayers = await prisma.player.findMany({ include: { aliases: true } });
-  const existingLookup = buildExistingLookup(existingPlayers);
-  const seenInput = new Set<string>();
-  const skipped: { name: string; reason: string; existingPlayerId?: string; existingName?: string }[] = [];
-  const candidateRows: CreateRow[] = [];
-
-  for (const [index, row] of body.players.entries()) {
-    const name = row.name.trim();
-    const key = name;
-    if (!name || !key) continue;
-
-    if (seenInput.has(key)) {
+  for (const [index, player] of players.entries()) {
+    const { name } = player;
+    if (seen.has(name)) {
       skipped.push({ name, reason: "名单中重复" });
       continue;
     }
-    seenInput.add(key);
-
-    const existing = existingLookup.get(key);
-    if (existing) {
+    seen.add(name);
+    const current = occupied.get(name);
+    if (current) {
       skipped.push({
-        name,
-        reason: "球员已存在",
-        existingPlayerId: existing.id,
-        existingName: existing.name
+        name, reason: "球员已存在", existingPlayerId: current.ownerId, existingName: current.ownerName
       });
       continue;
     }
 
-    candidateRows.push({
-      ownerId: `new:${index}`,
-      name,
-      jerseyNumber: row.jerseyNumber ?? null,
-      position: row.position ?? null,
-      status: row.status ?? "ACTIVE",
-      aliases: row.aliases
-    });
-  }
-
-  const existingIdentities: IdentityRecord[] = existingPlayers.flatMap((player) => [
-    {
-      ownerId: player.id,
-      ownerName: player.name,
-      value: player.name,
-      kind: "PLAYER_NAME" as const
-    },
-    ...player.aliases.map((alias) => ({
-      ownerId: player.id,
-      ownerName: player.name,
-      value: alias.alias,
-      kind: "ALIAS" as const
-    }))
-  ]);
-  const createRows: CreateRow[] = [];
-  for (const row of candidateRows) {
+    const row = { ...player, ownerId: `new:${index}` };
     try {
-      assertIdentityCandidatesAvailable(existingIdentities, [
-        ...createRows.flatMap(identityCandidatesForRow),
-        ...identityCandidatesForRow(row)
-      ]);
-      createRows.push(row);
+      reserve(candidateFromPayload(row));
+      accepted.push(row);
     } catch (error) {
       if (!(error instanceof PlayerIdentityConflictError)) throw error;
-      skipped.push({ name: row.name, reason: error.message });
+      conflicts.push({ name, reason: error.message });
     }
   }
+  // Keep the API's duplicate rows before identity conflicts.
+  return { accepted, skipped: skipped.concat(conflicts) };
+}
 
-  if (createRows.length > 0) {
-    await assertPlayerPayloadsAvailable(
-      prisma,
-      createRows.map((row) => ({
-        ownerId: row.ownerId,
-        name: row.name,
-        aliases: row.aliases?.map((item) => item.alias) ?? []
-      }))
-    );
+function required<T>(rows: Map<string, T>, key: string): T {
+  const value = rows.get(key);
+  if (value === undefined) throw new Error("批量导入回执不完整");
+  return value;
+}
+
+async function writeImport(tx: Prisma.TransactionClient, rows: Row[]) {
+  // PostgreSQL need not return inserted rows in input order. Both columns are
+  // unique, so join by their values and restore the reviewed order explicitly.
+  const players = await tx.player.createManyAndReturn({
+    data: rows.map(({ name, jerseyNumber, position, status }) => ({
+      name, jerseyNumber: jerseyNumber ?? null, position: position ?? null, status
+    }))
+  });
+  const byName = new Map(players.map((player) => [player.name, player]));
+  const aliasRows = rows.flatMap(({ name, aliases }) => {
+    const playerId = required(byName, name).id;
+    return (aliases ?? []).map(({ alias, aliasType }) => ({ playerId, alias, aliasType }));
+  });
+  const aliases = aliasRows.length ? await tx.playerAlias.createManyAndReturn({ data: aliasRows }) : [];
+  const byAlias = new Map(aliases.map((alias) => [alias.alias, alias]));
+  return rows.map((row) => ({
+    ...required(byName, row.name),
+    aliases: (row.aliases ?? []).map(({ alias }) => required(byAlias, alias))
+  }));
+}
+
+export async function importPlayers(prisma: PrismaClient, body: ImportBody) {
+  const { accepted, skipped } = planImport(await loadPlayerIdentities(prisma), body.players);
+  if (!accepted.length) return { created: [], skipped };
+  try {
+    const created = await prisma.$transaction((tx) => writeImport(tx, accepted), {
+      isolationLevel: "ReadCommitted"
+    });
+    return { created, skipped };
+  } catch (error) {
+    if (isPlayerIdentityConflict(error)) {
+      // Re-read after rollback only. A batch error alone cannot identify which
+      // name lost a race, and blaming the first row would mislead the operator.
+      await assertPlayerPayloadsAvailable(prisma, accepted);
+    }
+    throw error;
   }
-
-  const created = createRows.length
-    ? await prisma.$transaction(async (tx) => {
-        const players = [];
-        for (const row of createRows) {
-          const [nameCandidate, ...aliasCandidates] = identityCandidatesForRow(row);
-          const createdPlayer = await tx.player
-            .create({
-              data: {
-                name: row.name,
-                jerseyNumber: row.jerseyNumber,
-                position: row.position,
-                status: row.status
-              }
-            })
-            .catch((error) => translatePlayerIdentityWriteError(error, [nameCandidate]));
-
-          for (const [index, alias] of (row.aliases ?? []).entries()) {
-            await tx.playerAlias
-              .create({
-                data: {
-                  playerId: createdPlayer.id,
-                  alias: alias.alias,
-                  aliasType: alias.aliasType
-                }
-              })
-              .catch((error) =>
-                translatePlayerIdentityWriteError(error, [
-                  { ...aliasCandidates[index], ownerId: createdPlayer.id }
-                ])
-              );
-          }
-
-          players.push(
-            await tx.player.findUniqueOrThrow({
-              where: { id: createdPlayer.id },
-              include: { aliases: true }
-            })
-          );
-        }
-        return players;
-      })
-    : [];
-
-  return { created, skipped };
 }
