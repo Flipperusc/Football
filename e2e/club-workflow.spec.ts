@@ -2,22 +2,12 @@ import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { signInAdmin, toggleSeason } from "./support/admin";
+import { choose, signInAdmin, toggleSeason } from "./support/admin";
 
 const prisma = new PrismaClient({ datasources: { db: { url: process.env.E2E_DATABASE_URL } } });
 
 test.afterAll(async () => { await prisma.$disconnect(); });
 
-async function choose(page: Page, label: string | RegExp, value: string) {
-  const input = page.getByRole("combobox", { name: label, exact: true });
-  await page.locator(".ant-select").filter({ has: input }).locator(".ant-select-selector").click();
-  if (await input.isEditable()) await input.fill(value);
-  const list = await input.getAttribute("aria-controls");
-  const popup = page.locator(".ant-select-dropdown").filter({ has: page.locator(`[id="${list}"]`) });
-  await popup.getByText(value, { exact: true }).click();
-  await page.keyboard.press("Escape");
-  await expect(popup).toBeHidden();
-}
 
 async function verifyReportImage(page: Page, minimumWidth: number, portrait = false) {
   const pending = page.waitForEvent("download");
@@ -152,7 +142,9 @@ test("confirm and correct a four-team match, then verify the visitor rankings, r
     await expect(page.getByLabel("第6节A得分")).toHaveValue("1");
     const confirm = page.waitForResponse((r) => r.url().endsWith("/api" + matchPath + "/confirm"));
     await page.getByRole("button", { name: "确认入库", exact: true }).click();
-    expect((await confirm).ok()).toBeTruthy();
+    const receipt = await confirm;
+    expect(receipt.status()).toBe(204);
+    expect(receipt.headers()["preference-applied"]).toBe("return=minimal");
     await page.waitForURL("**" + matchPath + "/share");
     const results = await prisma.teamMatchdayResult.findMany({ where: { matchDayId }, orderBy: { rank: "asc" } });
     expect(results.map((row) => [row.teamColor, row.matchPoints])).toEqual([

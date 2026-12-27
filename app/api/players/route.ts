@@ -8,7 +8,16 @@ import {
 } from "@/lib/server/player-identities";
 import { playerCreateSchema } from "@/lib/validations";
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.get("view") === "roster") {
+    return NextResponse.json(await prisma.player.findMany({
+      select: {
+        id: true, name: true, status: true, jerseyNumber: true,
+        aliases: { select: { id: true, alias: true, aliasType: true } }
+      },
+      orderBy: { name: "asc" }
+    }));
+  }
   const players = await prisma.player.findMany({
     include: { aliases: true },
     orderBy: { name: "asc" }

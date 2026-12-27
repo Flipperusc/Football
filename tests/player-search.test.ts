@@ -50,6 +50,14 @@ describe("filterPlayersByName", () => {
     expect(filterPlayersByName(roster, "17")).toEqual(roster.slice(0, 2));
   });
 
+  it("honors explicit shirt numbers without reordering the admin list", () => {
+    const roster = [17, 7, 70, 7].map((jerseyNumber, index) => ({ name: String(index), jerseyNumber }));
+    expect(filterPlayersByName(roster, "7")).toEqual(roster);
+    for (const query of ["#7", "７号", " # 07 "]) {
+      expect(filterPlayersByName(roster, query)).toEqual([roster[1], roster[3]]);
+    }
+  });
+
   it("ignores surrounding whitespace and English case", () => {
     expect(filterPlayersByName(players, "  bOb  ").map((player) => player.id)).toEqual(["p2"]);
   });

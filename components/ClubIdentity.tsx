@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useState } from "react";
+import Image from "next/image";
 import { getDisplayImageUrl } from "@/lib/image-url";
 import Link from "next/link";
 import { Shirt } from "lucide-react";
@@ -13,7 +14,7 @@ export function ClubIdentity({ logoUrl }: { logoUrl?: string | null }) {
   const src = getDisplayImageUrl(logoUrl, "logo");
   return (
     <Link href="/" className="club-brand" aria-label="灵眸GPU 首页">
-      <img width={38} height={38} src={src && src !== broken ? src : "/icon.svg"}
+      <Image unoptimized loading="eager" width={38} height={38} src={src && src !== broken ? src : "/icon.svg"}
         style={{ objectFit: "contain" }} alt="" onError={() => setBroken(src)} />
       <span><strong>灵眸GPU</strong><small>FOOTBALL CLUB</small></span>
     </Link>

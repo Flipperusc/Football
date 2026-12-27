@@ -1,3 +1,4 @@
+import { reversedSections } from "./support/section-rows";
 import { describe, expect, it } from "vitest";
 import { inspectInternalEvents } from "@/lib/match-events";
 import { internalParseResultSchema, matchedPlayerSchema } from "@/lib/ai/schemas";
@@ -45,11 +46,11 @@ function databaseFixture() {
     player: { findMany: vi.fn(async () => [{ id: "p", name: "正式", aliases: [] }]) },
     matchDay: { findUnique: vi.fn(async () => data), update: vi.fn(async (_args: { data: { participantCorrections: { rawName: string; playerId: string }[] } }) => data) },
     trialPlayer: { findMany: vi.fn(async () => data.trialPlayers), deleteMany: vi.fn(), upsert: vi.fn() },
-    goalEvent: { deleteMany: vi.fn(), create: vi.fn() },
+    goalEvent: { deleteMany: vi.fn(), createMany: vi.fn() },
     playerMatchdayPoint: { deleteMany: vi.fn(), createMany: vi.fn() },
     teamMatchdayResult: { deleteMany: vi.fn(), createMany: vi.fn() },
-    award: { deleteMany: vi.fn(), create: vi.fn() },
-    internalGame: { deleteMany: vi.fn(), create: vi.fn(async ({data}) => ({ ...data, id: "game" })) },
+    award: { deleteMany: vi.fn(), createMany: vi.fn() },
+    internalGame: { deleteMany: vi.fn(), createManyAndReturn: vi.fn(reversedSections) },
     teamAssignment: { deleteMany: vi.fn(), createMany: vi.fn() },
     matchParseResult: { create: vi.fn() }
   };
@@ -64,7 +65,7 @@ describe("trial persistence", () => {
     expect(pending.code).toBe("MATCH_EVENT_CONFIRMATION_REQUIRED");
     expect(f.tx.goalEvent.deleteMany).not.toHaveBeenCalled();
     await confirmMatchDay(f.prisma, { ...f.input, eventConfirmationToken: pending.confirmationToken });
-    expect(f.tx.goalEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ scorerId: null, scorerTrialPlayerId: trialId, assistPlayerId: "p", assistTrialPlayerId: null, teamColor: "BLUE" }) });
+    expect(f.tx.goalEvent.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ scorerId: null, scorerTrialPlayerId: trialId, assistPlayerId: "p", assistTrialPlayerId: null, teamColor: "BLUE" })] });
     expect(f.tx.goalEvent.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(f.tx.trialPlayer.deleteMany.mock.invocationCallOrder[0]);
     expect(f.tx.playerMatchdayPoint.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ playerId: "p" })], skipDuplicates: true });
   });
@@ -86,7 +87,7 @@ describe("trial persistence", () => {
     const pending = await confirmMatchDay(f.prisma, input).catch((e) => e);
     await confirmMatchDay(f.prisma, { ...input, eventConfirmationToken: pending.confirmationToken });
     expect(f.tx.playerMatchdayPoint.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ playerId: "p", basePoints: 3, bonusPoints: 3, totalPoints: 6 })], skipDuplicates: true });
-    expect(f.tx.award.create).toHaveBeenCalledWith({ data: expect.objectContaining({ playerId: "p", points: 2 }) });
+    expect(f.tx.award.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ playerId: "p", points: 2 })] });
   });
 });
 describe("trial parsing", () => {
@@ -132,10 +133,19 @@ describe("match scoped roster corrections", () => {
     expect(value.games[0].events[0].scorer).toMatchObject({ playerId: "p", trialPlayerId: null, confidence: 1 });
   });
   it("accepts real unassigned formal players and rejects another person's exact name", async () => {
-    const tx = { player: { findMany: vi.fn(async () => [{ id: "p", name: "正式", aliases: [] }, { id: "other", name: "别人", aliases: [] }]) } };
-    await expect(assertParticipantCorrections(tx as never, [{ rawName: "试训名", playerId: "p" }], [], "INTERNAL")).resolves.toBeUndefined();
-    await expect(assertParticipantCorrections(tx as never, [{ rawName: "别人", playerId: "p" }], assignments, "INTERNAL")).rejects.toThrow("其他正式球员");
-    await expect(assertParticipantCorrections(tx as never, [{ rawName: "试训名", playerId: "p" }], assignments, "INTERNAL")).resolves.toBeUndefined();
+    const tx = { player: { findMany: vi.fn(async () => [
+      { id: "p", name: "正式", aliases: [{ alias: "共用" }] },
+      { id: "other", name: "别人", aliases: [{ alias: "共用" }, { alias: "AB" }] }
+    ]) } };
+    const check = (rawName: string, playerId = "p") =>
+      assertParticipantCorrections(tx as never, [{ rawName, playerId }]);
+    await expect(check("试训名")).resolves.toBeUndefined();
+    await expect(check("别人")).rejects.toThrow("其他正式球员");
+    await expect(check(" 正 式 ")).resolves.toBeUndefined();
+    await expect(check("共用")).rejects.toThrow("其他正式球员");
+    await expect(check("共用", "other")).rejects.toThrow("其他正式球员");
+    await expect(check("a b")).rejects.toThrow("其他正式球员");
+    await expect(check("试训名", "missing")).rejects.toThrow("正式球员不存在");
   });
 });
 

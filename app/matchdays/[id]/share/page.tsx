@@ -7,7 +7,8 @@ import { Download, RefreshCw, Share2 } from "lucide-react";
 import { TeamKit } from "@/components/ClubIdentity";
 import { MatchPoster } from "@/components/MatchPoster";
 import type { MatchPosterSummary } from "@/lib/stats/match-poster";
-import { ApiRequestError, requestJson } from "@/lib/client-types";
+import { ApiRequestError } from "@/lib/client-types";
+import { useJsonQuery } from "@/lib/use-json-query";
 import { sharePublicLink } from "@/lib/public-share";
 import type { StoredGoalAttribution } from "@/lib/match-events";
 import { shareEventText } from "@/lib/stats/share-events";
@@ -99,40 +100,19 @@ export default function MatchDaySharePage() {
   const params = useParams<{ id: string }>();
   const { message } = App.useApp();
   const cardRef = useRef<HTMLDivElement>(null);
-  const [matchDay, setMatchDay] = useState<ShareMatchDay>();
+  const [revision, setRevision] = useState(0);
   const [compact, setCompact] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [loadError, setLoadError] = useState<string>();
   const [manualLink, setManualLink] = useState("");
-  const request = useRef<AbortController | null>(null);
-
-  const load = useCallback(async () => {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setLoading(true);
+  const { data: matchDay, loading, error, cause } = useJsonQuery<ShareMatchDay>(
+    "/api/public/matchdays/" + encodeURIComponent(params.id), revision
+  );
+  const loadError = error && (cause instanceof ApiRequestError && cause.status === 404
+    ? cause.message : "暂时无法加载赛后战报，请检查网络后刷新。");
+  function load() {
     setManualLink("");
-    try {
-      setLoadError(undefined);
-      const result = await requestJson<ShareMatchDay>("/api/public/matchdays/" + encodeURIComponent(params.id), {
-        signal: controller.signal
-      });
-      if (!controller.signal.aborted) setMatchDay(result);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setMatchDay(undefined);
-      setLoadError(error instanceof ApiRequestError && error.status === 404
-        ? error.message : "暂时无法加载赛后战报，请检查网络后刷新。");
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, [params.id]);
-
-  useEffect(() => {
-    void load();
-    return () => request.current?.abort();
-  }, [load]);
+    setRevision((n) => n + 1);
+  }
 
   const internalFormat = normalizeInternalFormat(matchDay?.internalFormat);
   const teams = getInternalTeams(internalFormat);
@@ -184,7 +164,7 @@ export default function MatchDaySharePage() {
         }
       });
       if (!image.startsWith("data:image/png")) throw new Error("战报生成失败");
-      return image;
+      return { url: image, width: exportWidth * 2, height: exportHeight * 2 };
     } finally {
       setExporting(false);
     }
@@ -195,7 +175,7 @@ export default function MatchDaySharePage() {
     try {
       const link = document.createElement("a");
       link.download = classicFilename;
-      link.href = await renderClassic();
+      link.href = (await renderClassic()).url;
       link.click();
       message.success("高清战报图片已生成");
     } catch {

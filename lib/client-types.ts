@@ -1,5 +1,9 @@
+import type { PlayerSeasonStats } from "@/lib/stats/types";
+import type { StatAdjustmentMetric, StatAdjustmentOperation } from "@/lib/stat-adjustments";
+
 export type Player = {
   id: string;
+  updatedAt?: string;
   name: string;
   jerseyNumber?: number | null;
   jerseyName?: string | null;
@@ -58,46 +62,31 @@ export type MatchDay = {
   }[];
 };
 
-export type PlayerStats = {
-  playerId: string;
-  name: string;
+export type PlayerStats = PlayerSeasonStats & {
   jerseyNumber?: number | null;
-  position?: string | null;
   avatarUrl?: string | null;
-  internalGoals: number;
-  internalOwnGoals: number;
-  internalAssists: number;
-  internalAppearances: number;
-  internalSeasonPoints: number;
-  bestDefenderAwards: number;
-  externalGoals: number;
-  externalAssists: number;
-  externalAppearances: number;
-  totalGoals: number;
-  totalAssists: number;
-  totalAppearances: number;
-  goalsPerAppearance: number;
-  assistsPerAppearance: number;
-  pointsPerInternalAppearance: number;
 };
+
+export type ScoringLeader = Pick<PlayerStats,
+  "playerId" | "name" | "totalGoals" | "totalAssists" | "totalAppearances" | "internalSeasonPoints"
+>;
 
 export type PlayerStatAdjustment = {
   id: string;
   playerId: string;
   seasonId: string;
-  metric:
-    | "INTERNAL_GOALS"
-    | "INTERNAL_ASSISTS"
-    | "INTERNAL_APPEARANCES"
-    | "INTERNAL_SEASON_POINTS"
-    | "EXTERNAL_GOALS"
-    | "EXTERNAL_ASSISTS"
-    | "EXTERNAL_APPEARANCES";
-  operation: "SET" | "ADJUST";
+  metric: StatAdjustmentMetric;
+  operation: StatAdjustmentOperation;
   value: number;
   reason: string;
   createdAt: string;
   season?: Season;
+};
+
+export type AdjustmentPreview = {
+  seasonId: string;
+  stats: PlayerStats;
+  history: PlayerStatAdjustment[];
 };
 
 export type TeamPhoto = {
@@ -123,12 +112,14 @@ export type AiAvailabilityEventDetail = {
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly matchDayVersion?: string;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, matchDayVersion?: string) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
     this.code = code;
+    this.matchDayVersion = matchDayVersion;
   }
 }
 
@@ -148,7 +139,7 @@ export function getRequestErrorMessage(error: unknown, fallback: string) {
 
 function defaultHttpErrorMessage(status: number, url: string) {
   if (status === 504) {
-    return url.includes("/api/matchdays/") && url.endsWith("/parse")
+    return /\/api\/matchdays\/[^/?#]+\/parse(?:[?#]|$)/.test(url)
       ? "服务器等待 DeepSeek 响应超时。比赛信息已经保存，请点击“重新解析”再次尝试。"
       : "服务器等待 DeepSeek 响应超时，请稍后重试。";
   }
@@ -164,10 +155,17 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(url, {
-    ...init,
-    headers
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, headers });
+  } catch (error) {
+    if (init?.signal?.aborted || !(error instanceof TypeError)) throw error;
+    const read = ["GET", "HEAD"].includes(init?.method?.toUpperCase() ?? "GET");
+    throw new ApiRequestError(
+      read ? "连接失败，请检查网络后重试" : "网络连接中断，未收到操作结果，请先核对最新数据再重试",
+      0, "NETWORK_ERROR"
+    );
+  }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     let message: string | undefined;
@@ -187,7 +185,8 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     throw new ApiRequestError(
       message ?? defaultHttpErrorMessage(response.status, url),
       response.status,
-      code
+      code,
+      response.headers?.get("X-Match-Day-Version") ?? undefined
     );
   }
   if (response.status === 204) return undefined as T;

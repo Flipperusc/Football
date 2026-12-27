@@ -1,21 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, App, Button, Form, Input, Select, Upload as AntUpload } from "antd";
-import { Plus, Send, Upload, Wand2, UsersRound } from "lucide-react";
-import type { MatchDay, Player, Season, TrialIdentityChoice, TrialResolutionResponse } from "@/lib/client-types";
-import { getRequestErrorMessage, requestJson } from "@/lib/client-types";
+import { Alert, App, Button, Form, Input, Select, Spin, Upload as AntUpload } from "antd";
+import { Plus, Save, Upload, Wand2, UsersRound } from "lucide-react";
+import type { MatchDay, TrialIdentityChoice, TrialResolutionResponse } from "@/lib/client-types";
+import { ApiRequestError, getRequestErrorMessage, requestJson } from "@/lib/client-types";
+import { localDate } from "@/lib/season-dates";
+import { matchRosterError } from "@/lib/matchday-roster";
+import { MatchEntryLoader, type EntryData } from "./MatchEntryLoader";
+import { selectSeasonId } from "./useAdminQuery";
 import { useElapsedSeconds } from "@/lib/use-elapsed-seconds";
 import { TeamKit } from "@/components/ClubIdentity";
 import { TrialPlayersPanel } from "@/components/TrialPlayersPanel";
 import { applyRosterParticipantCorrections, mergePendingTrials, retainKnownPlayerCorrections, type TrialDraft } from "@/lib/trial-players";
 import {
-  getInternalEntryPath,
   getInternalTeams,
   internalTeamLabels,
   isInternalTeamColor,
-  normalizeInternalFormat,
   type InternalFormat,
   type InternalTeamColor
 } from "@/lib/internal-match";
@@ -37,7 +39,7 @@ type FormValues = {
   externalPlayers?: string[];
 };
 
-type SubmitPhase = "idle" | "saving" | "parsing";
+type SubmitPhase = "idle" | "draft" | "saving" | "parsing";
 
 type RosterParseResponse = {
   parsed: {
@@ -65,132 +67,82 @@ type RecognizeSource = "text" | "image";
 const rosterImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const maxRosterImageBytes = 8 * 1024 * 1024;
 
-function todayInput() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function unique<T>(values: T[]) {
   return Array.from(new Set(values));
 }
 
-function isInternalTeam(teamColor: TeamColor): teamColor is InternalTeamColor {
-  return isInternalTeamColor(teamColor);
+function initialRoster(match: MatchDay | null) {
+  const teamPlayers: Record<InternalTeamColor, string[]> = { RED: [], GREEN: [], BLUE: [], WHITE: [] };
+  const goalkeepers: Record<InternalTeamColor, string | undefined> = {
+    RED: undefined, GREEN: undefined, BLUE: undefined, WHITE: undefined
+  };
+  for (const { teamColor, playerId, role } of match?.assignments ?? []) {
+    if (!isInternalTeamColor(teamColor)) continue;
+    if (role === "GOALKEEPER") goalkeepers[teamColor] = playerId;
+    else teamPlayers[teamColor].push(playerId);
+  }
+  return { teamPlayers, goalkeepers };
 }
 
-export function MatchEntryForm({
-  type,
-  internalFormat = "THREE_TEAM"
-}: {
-  type: "INTERNAL" | "EXTERNAL";
-  internalFormat?: InternalFormat;
+type EntryProps = { type: MatchDay["type"]; internalFormat: InternalFormat };
+
+export function MatchEntryForm({ type, internalFormat = "THREE_TEAM" }: {
+  type: MatchDay["type"]; internalFormat?: InternalFormat;
+}) {
+  return (
+    <Suspense fallback={<Spin className="detail-loading" />}>
+      <MatchEntryLoader type={type} internalFormat={internalFormat}>
+        {(data, onCreated) => (
+          <EntryEditor type={type} internalFormat={internalFormat} data={data} onCreated={onCreated} />
+        )}
+      </MatchEntryLoader>
+    </Suspense>
+  );
+}
+
+function EntryEditor({ type, internalFormat, data, onCreated }: EntryProps & {
+  data: EntryData; onCreated: (id: string) => void;
 }) {
   const { message } = App.useApp();
   const router = useRouter();
   const [form] = Form.useForm<FormValues>();
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [seasons, setSeasons] = useState<Season[]>([]);
+  const { seasons, match } = data;
+  const [players, setPlayers] = useState(data.players);
   const [submitPhase, setSubmitPhase] = useState<SubmitPhase>("idle");
+  const [openingConfirmation, openConfirmation] = useTransition();
+  const sending = useRef(false);
   const [recognizing, setRecognizing] = useState(false);
   const [recognizeSource, setRecognizeSource] = useState<RecognizeSource>("text");
-  const [editingMatchDayId, setEditingMatchDayId] = useState<string>();
-  const [matchDayVersion, setMatchDayVersion] = useState<string>();
+  const [editingMatchDayId, setEditingMatchDayId] = useState(match?.id);
+  const [matchDayVersion, setMatchDayVersion] = useState(match?.updatedAt);
   const [resolvingTrial, setResolvingTrial] = useState(false);
-  const [editingConfirmedMatch, setEditingConfirmedMatch] = useState(false);
-  const [parseFailed, setParseFailed] = useState(false);
+  const editingConfirmedMatch = match?.parseStatus === "CONFIRMED";
+  const [parseFailed, setParseFailed] = useState(match?.parseStatus === "FAILED");
+  const [pending, setPending] = useState(match?.parseStatus === "PENDING");
   const [parseError, setParseError] = useState<string>();
+  const [conflict, setConflict] = useState<string>();
   const [aliasPlayerId, setAliasPlayerId] = useState<string>();
   const [aliasText, setAliasText] = useState("");
   const [aliasSaving, setAliasSaving] = useState(false);
   const [recognizeWarning, setRecognizeWarning] = useState<string>();
   const [recognizeError, setRecognizeError] = useState<string>();
   const [rosterText, setRosterText] = useState("");
-  const [trialPlayers, setTrialPlayers] = useState<TrialDraft[]>([]);
-  const [participantCorrections, setParticipantCorrections] = useState<{ rawName: string; playerId: string }[]>([]);
+  const [trialPlayers, setTrialPlayers] = useState<TrialDraft[]>(match?.trialPlayers ?? []);
+  const [participantCorrections, setParticipantCorrections] = useState(match?.participantCorrections ?? []);
   const [externalRosterText, setExternalRosterText] = useState("");
-  const [teamPlayers, setTeamPlayers] = useState<Record<InternalTeamColor, string[]>>({
-    RED: [],
-    GREEN: [],
-    BLUE: [],
-    WHITE: []
-  });
-  const [goalkeepers, setGoalkeepers] = useState<Record<InternalTeamColor, string | undefined>>({
-    RED: undefined,
-    GREEN: undefined,
-    BLUE: undefined,
-    WHITE: undefined
-  });
-  const submitting = submitPhase !== "idle" || resolvingTrial;
+  const [roster] = useState(() => initialRoster(match));
+  const [teamPlayers, setTeamPlayers] = useState(roster.teamPlayers);
+  const [goalkeepers, setGoalkeepers] = useState(roster.goalkeepers);
+  const submitting = submitPhase !== "idle" || resolvingTrial || openingConfirmation;
   const parseElapsedSeconds = useElapsedSeconds(submitPhase === "parsing");
   const recognizeElapsedSeconds = useElapsedSeconds(recognizing);
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const editId =
-          typeof window === "undefined"
-            ? undefined
-            : new URLSearchParams(window.location.search).get("edit") ?? undefined;
-        const [playerRows, seasonRows, matchRow] = await Promise.all([
-          requestJson<Player[]>("/api/players"),
-          requestJson<Season[]>("/api/seasons"),
-          editId ? requestJson<MatchDay>(`/api/matchdays/${editId}`) : Promise.resolve(null)
-        ]);
-        setPlayers(playerRows);
-        setSeasons(seasonRows);
-
-        if (!matchRow) {
-          form.setFieldsValue({
-            date: todayInput(),
-            seasonId: seasonRows.find((season) => season.status === "ACTIVE")?.id ?? seasonRows[0]?.id
-          });
-          return;
-        }
-
-        if (matchRow.type !== type) throw new Error("比赛类型与当前录入页面不一致");
-        if (type === "INTERNAL" && normalizeInternalFormat(matchRow.internalFormat) !== internalFormat) {
-          throw new Error("队内赛制与当前录入页面不一致");
-        }
-        setEditingConfirmedMatch(matchRow.parseStatus === "CONFIRMED");
-        setParseFailed(matchRow.parseStatus === "FAILED");
-
-        setEditingMatchDayId(matchRow.id);
-        setMatchDayVersion(matchRow.updatedAt);
-        form.setFieldsValue({
-          seasonId: matchRow.seasonId,
-          date: matchRow.date.slice(0, 10),
-          rawText: matchRow.rawText ?? ""
-        });
-
-        if (type === "INTERNAL") {
-          setTrialPlayers(matchRow.trialPlayers ?? []);
-          setParticipantCorrections(matchRow.participantCorrections ?? []);
-          const nextTeamPlayers: Record<InternalTeamColor, string[]> = { RED: [], GREEN: [], BLUE: [], WHITE: [] };
-          const nextGoalkeepers: Record<InternalTeamColor, string | undefined> = {
-            RED: undefined,
-            GREEN: undefined,
-            BLUE: undefined,
-            WHITE: undefined
-          };
-          for (const assignment of matchRow.assignments ?? []) {
-            if (!isInternalTeam(assignment.teamColor)) continue;
-            if (assignment.role === "GOALKEEPER") nextGoalkeepers[assignment.teamColor] = assignment.playerId;
-            else nextTeamPlayers[assignment.teamColor].push(assignment.playerId);
-          }
-          setTeamPlayers(nextTeamPlayers);
-          setGoalkeepers(nextGoalkeepers);
-        } else {
-          form.setFieldValue(
-            "externalPlayers",
-            (matchRow.assignments ?? []).map((assignment) => assignment.playerId)
-          );
-        }
-      } catch (error) {
-        message.error(error instanceof Error ? error.message : "加载基础数据失败");
-      }
-    }
-    void load();
-  }, [form, message, type, internalFormat]);
-
+  const [initialValues] = useState(() => ({
+    seasonId: match?.seasonId ?? selectSeasonId(seasons),
+    date: match?.date.slice(0, 10) ?? localDate(new Date()),
+    rawText: match?.rawText ?? "",
+    externalPlayers: match?.assignments?.map((assignment) => assignment.playerId) ?? []
+  }));
+  const [captains] = useState(() => new Set(match?.assignments?.filter((row) => row.isCaptain).map((row) => row.playerId)));
   const playerOptions = useMemo(
     () => players.map((player) => ({ label: player.name, value: player.id })),
     [players]
@@ -205,7 +157,7 @@ export function MatchEntryForm({
           teamColor,
           playerId,
           role: "PLAYER",
-          isCaptain: false,
+          isCaptain: captains.has(playerId),
           pointsEligible: true
         }));
       if (keeper) {
@@ -213,7 +165,7 @@ export function MatchEntryForm({
           teamColor,
           playerId: keeper,
           role: "GOALKEEPER",
-          isCaptain: false,
+          isCaptain: captains.has(keeper),
           pointsEligible: true
         });
       }
@@ -226,7 +178,7 @@ export function MatchEntryForm({
       teamColor: "EXTERNAL" as const,
       playerId,
       role: "PLAYER" as const,
-      isCaptain: false
+      isCaptain: captains.has(playerId)
     }));
   }
 
@@ -298,12 +250,12 @@ export function MatchEntryForm({
     };
     const recognizedPlayerIds = new Set<string>();
     const rows = applyRosterParticipantCorrections(result.parsed.assignments, participantCorrections, players);
-    setTrialPlayers((current) => mergePendingTrials(current, rows.filter((row) => isInternalTeam(row.teamColor)), () => crypto.randomUUID()));
+    setTrialPlayers((current) => mergePendingTrials(current, rows.filter((row) => isInternalTeamColor(row.teamColor)), () => crypto.randomUUID()));
 
     for (const row of rows) {
       if (
         !row.playerId || row.needsReview ||
-        !isInternalTeam(row.teamColor) ||
+        !isInternalTeamColor(row.teamColor) ||
         recognizedPlayerIds.has(row.playerId)
       ) {
         continue;
@@ -444,83 +396,93 @@ export function MatchEntryForm({
     } finally { setResolvingTrial(false); }
   }
 
-  async function submit(values: FormValues) {
-    if (submitting) return;
-    const assignments = type === "INTERNAL" ? internalAssignments() : externalAssignments(values);
-    const retainedCorrections = retainKnownPlayerCorrections(participantCorrections, players);
-    if (type === "INTERNAL" && assignments.length === 0) {
-      message.error(`请先填写${getInternalTeams(internalFormat).map((team) => internalTeamLabels[team]).join("、")}球员，否则无法给球员分配名次积分`);
+  async function saveDraft() {
+    const fields: (keyof FormValues)[] = ["seasonId", "date"];
+    if (type === "EXTERNAL") fields.push("externalPlayers");
+    try {
+      await form.validateFields(fields);
+    } catch {
+      const firstError = form.getFieldsError(fields).find((field) => field.errors.length);
+      if (firstError) {
+        form.scrollToField(firstError.name, { block: "center" });
+        form.getFieldInstance(firstError.name)?.focus?.();
+      }
       return;
     }
-    const wasEditing = Boolean(editingMatchDayId);
-    let savedMatchDayId = editingMatchDayId;
+    form.setFields([{ name: "rawText", errors: [] }]);
+    await submit(form.getFieldsValue(), "draft");
+  }
+
+  async function submit(values: FormValues, mode: "draft" | "parse" = "parse") {
+    if (sending.current || submitting || recognizing || aliasSaving || conflict) return;
+    if (editingConfirmedMatch && mode === "draft") return;
+    const assignments = type === "INTERNAL" ? internalAssignments() : externalAssignments(values);
+    const issue = matchRosterError({ type, internalFormat, assignments, trialPlayers });
+    if (issue) {
+      message.error(issue);
+      return;
+    }
+    const retainedCorrections = retainKnownPlayerCorrections(participantCorrections, players);
+    const rawText = values.rawText ?? "";
+    const url = editingMatchDayId ? `/api/matchdays/${editingMatchDayId}` : "/api/matchdays";
     let parseStarted = false;
-    setSubmitPhase("saving");
+    sending.current = true;
+    setSubmitPhase(mode === "draft" ? "draft" : "saving");
     setParseError(undefined);
     try {
-      const matchDay = editingMatchDayId
-        ? await requestJson<{ id: string; updatedAt: string }>(`/api/matchdays/${editingMatchDayId}`, {
-            method: "PATCH",
-            body: JSON.stringify({
-              seasonId: values.seasonId,
-              date: values.date,
-              rawText: values.rawText,
-              parseStatus: "PENDING",
-              assignments,
-              ...(type === "INTERNAL" ? { trialPlayers, participantCorrections: retainedCorrections } : {})
-            })
-          })
-        : await requestJson<{ id: string; updatedAt: string }>("/api/matchdays", {
-            method: "POST",
-            body: JSON.stringify({
-              seasonId: values.seasonId,
-              date: values.date,
-              type,
-              internalFormat,
-              rawText: values.rawText,
-              assignments,
-              ...(type === "INTERNAL" ? { trialPlayers, participantCorrections: retainedCorrections } : {})
-            })
-          });
-
-      savedMatchDayId = matchDay.id;
+      const receipt = await requestJson<{ id: string; updatedAt: string }>(url + "?view=entry", {
+        method: editingMatchDayId ? "PATCH" : "POST",
+        body: JSON.stringify({
+          seasonId: values.seasonId, date: values.date, rawText, assignments,
+          ...(editingMatchDayId ? { matchDayVersion, parseStatus: "PENDING" } : { type, internalFormat }),
+          ...(type === "INTERNAL" ? { trialPlayers, participantCorrections: retainedCorrections } : {})
+        })
+      });
       setParticipantCorrections(retainedCorrections);
-      setEditingMatchDayId(matchDay.id);
-      setMatchDayVersion(matchDay.updatedAt);
-      setEditingConfirmedMatch(false);
+      setEditingMatchDayId(receipt.id);
+      setMatchDayVersion(receipt.updatedAt);
       setParseFailed(false);
-      if (!editingMatchDayId) {
-        const entryPath = type === "INTERNAL" ? getInternalEntryPath(internalFormat) : "/matchdays/external";
-        router.replace(`${entryPath}?edit=${matchDay.id}`);
+      if (!editingMatchDayId) onCreated(receipt.id);
+      if (mode === "draft") {
+        setPending(true);
+        message.success("已保存草稿，可从控制台的待解析列表继续录入");
+        return;
       }
 
       parseStarted = true;
       setSubmitPhase("parsing");
-      await requestJson(`/api/matchdays/${matchDay.id}/parse`, {
+      const parsed = await requestJson<{ updatedAt?: string }>(`/api/matchdays/${receipt.id}/parse?view=entry`, {
         method: "POST",
-        body: JSON.stringify({
-          rawText: values.rawText,
-          matchType: type,
-          internalFormat,
-          teamAssignments: assignments
-        })
+        body: JSON.stringify({ rawText, matchType: type, internalFormat, matchDayVersion: receipt.updatedAt })
       });
-
-      setParseFailed(false);
-      setParseError(undefined);
-      message.success(wasEditing ? "重新解析完成，请确认结果" : "解析完成，请确认结果");
-      router.push(`/matchdays/${matchDay.id}/confirm`);
+      if (parsed.updatedAt) setMatchDayVersion(parsed.updatedAt);
+      setPending(false);
+      message.success(editingMatchDayId && !pending ? "重新解析完成，请确认结果" : "解析完成，请确认结果");
+      openConfirmation(() => router.push(`/matchdays/${receipt.id}/confirm`));
     } catch (error) {
-      const errorMessage = getRequestErrorMessage(error, parseStarted ? "解析比赛失败" : "保存比赛失败");
-      if (parseStarted && savedMatchDayId) {
-        setEditingMatchDayId(savedMatchDayId);
+      const explanation = getRequestErrorMessage(error, parseStarted ? "解析比赛失败" : "保存比赛失败");
+      if (error instanceof ApiRequestError && [404, 409].includes(error.status) && (editingMatchDayId || parseStarted)) {
+        setConflict(explanation);
+      } else if (parseStarted) {
+        if (error instanceof ApiRequestError && error.matchDayVersion) setMatchDayVersion(error.matchDayVersion);
         setParseFailed(true);
-        setParseError(errorMessage);
+        setPending(false);
+        setParseError(explanation);
+      } else {
+        message.error(explanation);
       }
-      message.error(errorMessage);
     } finally {
+      sending.current = false;
       setSubmitPhase("idle");
     }
+  }
+
+  function submitLabel() {
+    if (openingConfirmation) return "正在打开确认页";
+    if (submitPhase === "saving") return "正在保存比赛信息";
+    if (submitPhase === "parsing") return `DeepSeek 解析中（${parseElapsedSeconds} 秒）`;
+    if (parseFailed) return "重新解析";
+    return editingMatchDayId && !pending ? "保存修改并重新解析" : "保存并解析";
   }
 
   const quickAliasPanel = (
@@ -541,7 +503,7 @@ export function MatchEntryForm({
           placeholder="输入昵称、简称或常见错别字"
           value={aliasText}
           onChange={(event) => setAliasText(event.target.value)}
-          onPressEnter={addAlias}
+          onPressEnter={(event) => { event.preventDefault(); void addAlias(); }}
         />
         <Button icon={<Plus size={16} />} onClick={addAlias} loading={aliasSaving}>
           保存别名
@@ -551,16 +513,20 @@ export function MatchEntryForm({
   );
 
   return (
-    <Form className="entry-form" form={form} layout="vertical" onFinish={submit} scrollToFirstError>
+    <Form className="entry-form" form={form} layout="vertical" initialValues={initialValues}
+      disabled={submitting || recognizing} onFinish={(values) => submit(values)} scrollToFirstError>
       {editingMatchDayId ? (
         <Alert
           type={editingConfirmedMatch ? "warning" : "info"}
           showIcon
-          message={editingConfirmedMatch ? "正在修改已入库的比赛" : "正在修改已解析的比赛日"}
+          message={editingConfirmedMatch ? "正在修改已入库的比赛"
+            : pending ? "正在编辑待解析的比赛" : parseFailed ? "上次解析未完成" : "正在修改已解析的比赛日"}
           description={
             editingConfirmedMatch
               ? "保存后会重新解析。确认入库时将覆盖这场比赛原有的比分、进球、助攻、积分和奖项，不会重复累计。"
-              : "保存后会更新当前比赛日并生成新的解析结果，不会创建重复记录。"
+              : pending
+                ? <>可先保存名单，赛后再补充文本。<a className="row-link" href="/admin?status=PENDING">查看待解析比赛</a></>
+                : "保存后更新当前比赛，不会创建重复记录。保存草稿后需重新解析才能确认入库。"
           }
           style={{ marginBottom: 12 }}
         />
@@ -760,7 +726,9 @@ export function MatchEntryForm({
       )}
 
       <section className="section-panel entry-text">
-        <Form.Item name="rawText" label="赛后文本" rules={[{ required: true }]}>
+        <Form.Item name="rawText" label="赛后文本"
+          extra={editingConfirmedMatch ? undefined : "保存草稿时可以留空，解析前请补充赛后文本。"}
+          rules={[{ required: true, whitespace: true, message: "请填写赛后文本后再解析" }]}>
           <Input.TextArea rows={7} placeholder="粘贴赛后文本" />
         </Form.Item>
 
@@ -800,32 +768,26 @@ export function MatchEntryForm({
           />
         ) : null}
 
+        {conflict && (
+          <Alert type="warning" showIcon message="未能保存，输入已保留"
+            description={<>{conflict.replace(/。$/, "")}。<br /><a className="row-link" href={`?edit=${editingMatchDayId}`}
+              target="_blank" rel="noopener noreferrer">在新标签页核对比赛</a></>}
+            style={{ marginBottom: 12 }} />
+        )}
         <div className="toolbar">
           <Button
             type="primary"
             htmlType="submit"
             icon={<Wand2 size={16} />}
-            loading={submitting}
-            disabled={submitting || recognizing}
+            loading={openingConfirmation || submitPhase === "saving" || submitPhase === "parsing"}
+            disabled={submitting || recognizing || aliasSaving || !!conflict}
           >
-            {submitPhase === "saving"
-              ? "正在保存比赛信息"
-              : submitPhase === "parsing"
-                ? `DeepSeek 解析中（${parseElapsedSeconds} 秒）`
-                : parseFailed
-                  ? "重新解析"
-                  : editingMatchDayId
-                    ? "保存修改并重新解析"
-                    : "保存并解析"}
+            {submitLabel()}
           </Button>
-          <Button
-            icon={<Send size={16} />}
-            onClick={() => form.submit()}
-            loading={submitting}
-            disabled={submitting || recognizing}
-          >
-            {parseFailed ? "重新解析并进入确认" : "进入确认"}
-          </Button>
+          {!editingConfirmedMatch && (
+            <Button icon={<Save size={16} />} onClick={saveDraft} loading={submitPhase === "draft"}
+              disabled={submitting || recognizing || aliasSaving || !!conflict}>保存草稿</Button>
+          )}
         </div>
       </section>
     </Form>

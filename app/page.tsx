@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AutoComplete, Button, Drawer, Dropdown, Empty, Input, Modal, Segmented, Skeleton } from "antd";
 import { PublicMatches } from "@/components/PublicMatches";
@@ -84,7 +86,7 @@ function ClubMark({ logoUrl }: { logoUrl: string }) {
   return (
     <span className="club-mark" aria-hidden="true">
       {logoUrl && brokenLogo !== logoUrl
-        ? <img src={logoUrl} alt="" onError={() => setBrokenLogo(logoUrl)} />
+        ? <Image unoptimized width={128} height={128} loading="eager" src={logoUrl} alt="" onError={() => setBrokenLogo(logoUrl)} />
         : <Trophy size={28} />}
     </span>
   );
@@ -191,6 +193,16 @@ function RankingBoard({
   );
 }
 
+function LoginDialog({ open, onClose }: { open?: boolean; onClose: () => void }) {
+  const params = useSearchParams();
+  const visible = open ?? params.get("admin") === "login_required";
+  return (
+    <Modal title="管理员登录" open={visible} footer={null} onCancel={onClose} destroyOnClose>
+      {visible && <PublicLoginForm onSuccess={onClose} />}
+    </Modal>
+  );
+}
+
 export default function PublicTeamPage() {
   const [overview, setOverview] = useState<PublicOverview>();
   const seasonId = overview?.selectedSeasonId;
@@ -202,7 +214,7 @@ export default function PublicTeamPage() {
   const [activeRankingKey, setActiveRankingKey] = useState("all-goals");
   const [rankingExpanded, setRankingExpanded] = useState(false);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>();
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState<boolean>();
   const [honorsOpen, setHonorsOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -250,7 +262,6 @@ export default function PublicTeamPage() {
 
   useEffect(() => {
     void load(undefined, true);
-    if (new URLSearchParams(window.location.search).get("admin") === "login_required") setLoginOpen(true);
 
     function restoreLocation() {
       if (window.location.pathname !== "/") return;
@@ -521,9 +532,9 @@ export default function PublicTeamPage() {
 
       <RankingRulesModal open={rulesOpen} initialScope={rankingScope} initialKey={activeRanking.key} onClose={() => setRulesOpen(false)} />
       <SeasonHonors open={honorsOpen} onClose={() => setHonorsOpen(false)} />
-      <Modal title="管理员登录" open={loginOpen} footer={null} onCancel={() => setLoginOpen(false)} destroyOnClose>
-        {loginOpen && <PublicLoginForm onSuccess={() => setLoginOpen(false)} />}
-      </Modal>
+      <Suspense fallback={null}>
+        <LoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} />
+      </Suspense>
     </main>
   );
 }

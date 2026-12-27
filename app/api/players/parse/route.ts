@@ -10,7 +10,9 @@ export async function POST(request: Request) {
     const body = playerListParseRequestSchema.parse(await request.json());
     const [result, existingPlayers] = await Promise.all([
       parsePlayerListWithAi({ rawText: body.rawText }),
-      prisma.player.findMany({ include: { aliases: true } })
+      prisma.player.findMany({
+        select: { id: true, name: true, aliases: { select: { alias: true } } }
+      })
     ]);
 
     const existingLookup = buildPlayerNameOccupancy(existingPlayers);

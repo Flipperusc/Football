@@ -1,24 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 export function useElapsedSeconds(active: boolean) {
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const session = useMemo(() => ({ active }), [active]);
+  const [tick, setTick] = useState<{ session: typeof session; seconds: number }>();
 
   useEffect(() => {
-    if (!active) {
-      setElapsedSeconds(0);
-      return;
-    }
-
+    if (!session.active) return;
     const startedAt = Date.now();
-    setElapsedSeconds(0);
     const timer = window.setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1_000));
+      setTick({ session, seconds: Math.floor((Date.now() - startedAt) / 1_000) });
     }, 1_000);
 
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [session]);
 
-  return elapsedSeconds;
+  return tick?.session === session ? tick.seconds : 0;
 }

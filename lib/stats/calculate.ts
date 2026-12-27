@@ -164,6 +164,41 @@ function safeRate(numerator: number, denominator: number) {
   return Number((numerator / denominator).toFixed(2));
 }
 
+type SeasonCounters = Pick<PlayerSeasonStats,
+  | "internalGoals" | "internalOwnGoals" | "internalAssists" | "internalAppearances"
+  | "internalSeasonPoints" | "bestDefenderAwards"
+  | "externalGoals" | "externalAssists" | "externalAppearances"
+>;
+
+function emptySeasonCounters(): SeasonCounters {
+  return {
+    internalGoals: 0,
+    internalOwnGoals: 0,
+    internalAssists: 0,
+    internalAppearances: 0,
+    internalSeasonPoints: 0,
+    bestDefenderAwards: 0,
+    externalGoals: 0,
+    externalAssists: 0,
+    externalAppearances: 0
+  };
+}
+
+// Recompute from the base counters after manual corrections as well as event aggregation.
+export function seasonTotals(row: SeasonCounters) {
+  const totalGoals = row.internalGoals + row.externalGoals;
+  const totalAssists = row.internalAssists + row.externalAssists;
+  const totalAppearances = row.internalAppearances + row.externalAppearances;
+  return {
+    totalGoals,
+    totalAssists,
+    totalAppearances,
+    goalsPerAppearance: safeRate(totalGoals, totalAppearances),
+    assistsPerAppearance: safeRate(totalAssists, totalAppearances),
+    pointsPerInternalAppearance: safeRate(row.internalSeasonPoints, row.internalAppearances)
+  };
+}
+
 export function calculateSeasonPlayerStats(input: {
   players: PlayerInput[];
   matchDays: MatchDayInput[];
@@ -172,87 +207,62 @@ export function calculateSeasonPlayerStats(input: {
   playerPoints: PlayerPointInput[];
   awards?: AwardInput[];
 }): PlayerSeasonStats[] {
-  const matchTypeById = new Map(input.matchDays.map((matchDay) => [matchDay.id, matchDay.type]));
-  const scoringEvents = input.goalEvents.filter((event) => event.kind !== "OWN_GOAL");
+  const matchTypeById = new Map(input.matchDays.map((day) => [day.id, day.type]));
+  const totals = new Map(input.players.map((player) => [player.id, emptySeasonCounters()]));
+  const attendance = new Map<string, Set<string>>();
+
+  // Only the original roster contributes attendance, once per player per match day.
+  for (const { playerId, matchDayId, teamColor } of input.assignments) {
+    const row = totals.get(playerId);
+    const type = teamColor === "EXTERNAL" ? "EXTERNAL" : "INTERNAL";
+    if (!row || matchTypeById.get(matchDayId) !== type) continue;
+
+    const days = attendance.get(playerId) ?? new Set<string>();
+    if (days.has(matchDayId)) continue;
+    days.add(matchDayId);
+    attendance.set(playerId, days);
+    if (type === "INTERNAL") row.internalAppearances++;
+    else row.externalAppearances++;
+  }
+
+  // Each role can independently be a trial player or an unassigned formal player.
+  for (const event of input.goalEvents) {
+    const scorer = event.scorerId == null ? undefined : totals.get(event.scorerId);
+    if (event.kind === "OWN_GOAL") {
+      if (scorer && event.matchType === "INTERNAL") scorer.internalOwnGoals += event.count;
+      continue;
+    }
+    const assistant = event.assistPlayerId == null ? undefined : totals.get(event.assistPlayerId);
+    if (event.matchType === "INTERNAL") {
+      if (scorer) scorer.internalGoals += event.count;
+      if (assistant) assistant.internalAssists += event.count;
+    } else {
+      if (scorer) scorer.externalGoals += event.count;
+      if (assistant) assistant.externalAssists += event.count;
+    }
+  }
+  for (const point of input.playerPoints) {
+    const row = totals.get(point.playerId);
+    if (row) row.internalSeasonPoints += point.totalPoints;
+  }
+  for (const award of input.awards ?? []) {
+    const row = award.playerId == null ? undefined : totals.get(award.playerId);
+    if (row && isBestDefenderAwardName(award.name)) row.bestDefenderAwards++;
+  }
 
   return input.players.map((player) => {
-    const internalAppearanceDays = new Set(
-      input.assignments
-        .filter(
-          (assignment) =>
-            assignment.playerId === player.id &&
-            assignment.teamColor !== "EXTERNAL" &&
-            matchTypeById.get(assignment.matchDayId) === "INTERNAL"
-        )
-        .map((assignment) => assignment.matchDayId)
-    );
-    const externalAppearanceDays = new Set(
-      input.assignments
-        .filter(
-          (assignment) =>
-            assignment.playerId === player.id &&
-            assignment.teamColor === "EXTERNAL" &&
-            matchTypeById.get(assignment.matchDayId) === "EXTERNAL"
-        )
-        .map((assignment) => assignment.matchDayId)
-    );
-
-    const internalEvents = scoringEvents.filter(
-      (event) => event.matchType === "INTERNAL" && event.scorerId === player.id
-    );
-    const externalEvents = scoringEvents.filter(
-      (event) => event.matchType === "EXTERNAL" && event.scorerId === player.id
-    );
-    const internalAssistEvents = scoringEvents.filter(
-      (event) => event.matchType === "INTERNAL" && event.assistPlayerId === player.id
-    );
-    const externalAssistEvents = scoringEvents.filter(
-      (event) => event.matchType === "EXTERNAL" && event.assistPlayerId === player.id
-    );
-
-    const internalOwnGoals = input.goalEvents
-      .filter((event) => event.matchType === "INTERNAL" && event.kind === "OWN_GOAL" && event.scorerId === player.id)
-      .reduce((sum, event) => sum + event.count, 0);
-    const internalGoals = internalEvents.reduce((sum, event) => sum + event.count, 0);
-    const externalGoals = externalEvents.reduce((sum, event) => sum + event.count, 0);
-    const internalAssists = internalAssistEvents.reduce((sum, event) => sum + event.count, 0);
-    const externalAssists = externalAssistEvents.reduce((sum, event) => sum + event.count, 0);
-    const internalSeasonPoints = input.playerPoints
-      .filter((point) => point.playerId === player.id)
-      .reduce((sum, point) => sum + point.totalPoints, 0);
-    const bestDefenderAwards = (input.awards ?? []).filter(
-      (award) => award.playerId === player.id && isBestDefenderAwardName(award.name)
-    ).length;
-    const internalAppearances = internalAppearanceDays.size;
-    const externalAppearances = externalAppearanceDays.size;
-    const totalGoals = internalGoals + externalGoals;
-    const totalAssists = internalAssists + externalAssists;
-    const totalAppearances = internalAppearances + externalAppearances;
-
+    const row = totals.get(player.id)!;
     return {
       playerId: player.id,
       name: player.name,
       position: player.position ?? null,
-      internalGoals,
-      internalOwnGoals,
-      internalAssists,
-      internalAppearances,
-      internalSeasonPoints,
-      bestDefenderAwards,
-      externalGoals,
-      externalAssists,
-      externalAppearances,
-      totalGoals,
-      totalAssists,
-      totalAppearances,
-      goalsPerAppearance: safeRate(totalGoals, totalAppearances),
-      assistsPerAppearance: safeRate(totalAssists, totalAppearances),
-      pointsPerInternalAppearance: safeRate(internalSeasonPoints, internalAppearances)
+      ...row,
+      ...seasonTotals(row)
     };
   });
 }
 
-export function rankPlayers(stats: PlayerSeasonStats[], key: keyof PlayerSeasonStats) {
+export function rankPlayers<T extends PlayerSeasonStats>(stats: T[], key: keyof PlayerSeasonStats) {
   return [...stats].sort((a, b) => {
     const left = a[key];
     const right = b[key];

@@ -5,7 +5,7 @@ import {
   confirmMatchDay,
   TeamRankingConfirmationRequired
 } from "@/lib/server/confirm-matchday";
-import { PlayerIdentityConflictError } from "@/lib/server/player-identities";
+import { ZodError } from "zod";
 import { confirmRequestSchema } from "@/lib/validations";
 import { EventConfirmationRequired, MatchDayChanged } from "@/lib/server/event-confirmation";
 
@@ -13,6 +13,7 @@ export async function POST(request: Request, { params: routeParams }: { params: 
   const params = await routeParams;
   try {
     const body = confirmRequestSchema.parse(await request.json());
+    const minimal = request.headers.get("Prefer") === "return=minimal";
     const confirmed = await confirmMatchDay(prisma, {
       matchDayId: params.id,
       parsedJson: body.parsedJson,
@@ -22,7 +23,8 @@ export async function POST(request: Request, { params: routeParams }: { params: 
       trialPlayers: body.trialPlayers,
       manualTeamRanks: body.manualTeamRanks,
       saveAliases: body.saveAliases
-    });
+    }, minimal ? "minimal" : "full");
+    if (minimal) return new NextResponse(null, { status: 204, headers: { "Preference-Applied": "return=minimal" } });
     return NextResponse.json(confirmed);
   } catch (error) {
     if (error instanceof EventConfirmationRequired) {
@@ -42,12 +44,10 @@ export async function POST(request: Request, { params: routeParams }: { params: 
         { status: error.status }
       );
     }
-    if (error instanceof PlayerIdentityConflictError) {
-      return apiErrorResponse(error);
+    if (error instanceof ZodError) {
+      const issue = error.issues.find((item) => item.code === "custom");
+      return NextResponse.json({ message: issue?.message ?? "比赛内容格式不正确，请核对分队、比分和事件" }, { status: 422 });
     }
-    return NextResponse.json(
-      { message: error instanceof Error ? error.message : "Confirm failed" },
-      { status: 422 }
-    );
+    return apiErrorResponse(error, "比赛确认失败，请先核对入库状态再重试");
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
+import { useAdminQuery } from "@/components/useAdminQuery";
 import { useParams, useRouter } from "next/navigation";
 import {
   Alert,
@@ -12,6 +13,7 @@ import {
   Modal,
   Select,
   Space,
+  Spin,
   Tag,
   Typography
 } from "antd";
@@ -20,7 +22,13 @@ import type { ColumnsType } from "antd/es/table";
 import { ArrowLeft, Plus, Save, Trash2 } from "lucide-react";
 import type { MatchDay, Player, TrialIdentityChoice, TrialResolutionResponse } from "@/lib/client-types";
 import { requestJson } from "@/lib/client-types";
-import { defaultEventTeam, inspectInternalEvents, type EventException } from "@/lib/match-events";
+import { defaultEventTeam, indexRoster, inspectInternalEvents, rosterTeam, type EventException } from "@/lib/match-events";
+import type {
+  MatchedPlayer as PlayerRef, ParsedGoalEvent as ParsedEvent, InternalParseResult
+} from "@/lib/ai/schemas";
+import {
+  assignPendingTrials, changeEvents, moveReviewEvent, updateAt, type ReviewMatch as ParsedMatch
+} from "@/lib/match-review";
 import { MatchEventConfirmationModal } from "@/components/MatchEventConfirmationModal";
 import { TeamKit } from "@/components/ClubIdentity";
 import { TrialPlayersPanel } from "@/components/TrialPlayersPanel";
@@ -31,7 +39,6 @@ import {
   getInternalEntryPath,
   getInternalTeams,
   internalTeamLabels as internalTeamLabelsByDb,
-  isInternalTeamColor,
   normalizeInternalFormat,
   type AiInternalTeam,
   type InternalFormat,
@@ -40,50 +47,9 @@ import {
 
 type AiTeamColor = AiInternalTeam | "external";
 
-type PlayerRef = {
-  rawName: string;
-  playerId: string | null;
-  trialPlayerId?: string | null;
-  matchedName?: string | null;
-  confidence: number;
-  candidates?: { playerId: string; name: string; confidence: number }[];
-};
-
-type ParsedEvent = {
-  type: "goal" | "own_goal";
-  rawText: string;
-  team?: AiTeamColor;
-  needsTeamSelection?: boolean;
-  scorer: PlayerRef;
-  assist?: PlayerRef | null;
-  count: number;
-  confidence: number;
-  needsReview: boolean;
-};
-
-type ParsedGame = {
-  sectionNo: number;
-  teamA: Exclude<AiTeamColor, "external">;
-  teamB: Exclude<AiTeamColor, "external">;
-  scoreA: number;
-  scoreB: number;
-  rawText: string;
-  events: ParsedEvent[];
-};
-
-type BonusPoint = {
-  player: PlayerRef;
-  points: number;
-  reason: string;
-  rawText: string;
-};
-
-type ParsedAward = {
-  name: string;
-  players: PlayerRef[];
-  points: number;
-  rawText: string;
-};
+type ParsedGame = InternalParseResult["games"][number];
+type BonusPoint = InternalParseResult["bonusPoints"][number];
+type ParsedAward = InternalParseResult["awards"][number];
 
 type AwardRow = {
   key: string;
@@ -91,16 +57,6 @@ type AwardRow = {
   playerIndex: number;
   award: ParsedAward;
   player: PlayerRef;
-};
-
-type ParsedMatch = {
-  matchType: "internal" | "external";
-  format?: InternalFormat;
-  games?: ParsedGame[];
-  events?: ParsedEvent[];
-  awards?: ParsedAward[];
-  bonusPoints?: BonusPoint[];
-  uncertainItems?: { rawText: string; reason: string }[];
 };
 
 type EventRow = ParsedEvent & {
@@ -142,30 +98,21 @@ function internalTeamOptions(format: InternalFormat) {
   }));
 }
 
-function cloneParsed(parsed: ParsedMatch) {
-  return JSON.parse(JSON.stringify(parsed)) as ParsedMatch;
-}
-
-function assignedTeamForPlayer(matchDay: MatchDay, playerId: string | null | undefined) {
-  if (!playerId) return undefined;
-  const teamColor = matchDay.assignments?.find((assignment) => assignment.playerId === playerId)?.teamColor;
-  if (isInternalTeamColor(teamColor)) return teamColor.toLowerCase() as AiInternalTeam;
-  return undefined;
-}
-
 function restoreEventTeams(parsed: ParsedMatch, matchDay: MatchDay) {
-  const next = cloneParsed(parsed);
+  // Only the initial load mutates event identities. Later edits copy the changed rows.
+  const next = structuredClone(parsed);
   if (next.matchType !== "internal") return next;
+  const teams = indexRoster(matchDay.assignments ?? []);
   for (const game of next.games ?? []) {
     for (const event of game.events) {
       if (event.team && event.team !== game.teamA && event.team !== game.teamB) event.team = undefined;
-      if (!event.team && !event.needsTeamSelection) event.team = defaultEventTeam(event, game, matchDay.assignments ?? []);
+      if (!event.team && !event.needsTeamSelection) event.team = defaultEventTeam(event, game, teams);
     }
   }
   return next;
 }
 
-function playerRefFromId(playerId: string | null | undefined, players: Player[], rawName?: string): PlayerRef {
+function playerRefFromId(playerId: string | null | undefined, players?: ReadonlyMap<string, Player>, rawName?: string): PlayerRef {
   if (!playerId) {
     return {
       rawName: rawName ?? "",
@@ -176,7 +123,7 @@ function playerRefFromId(playerId: string | null | undefined, players: Player[],
     };
   }
 
-  const player = players.find((item) => item.id === playerId);
+  const player = players?.get(playerId);
   return {
     rawName: rawName ?? player?.name ?? "",
     playerId,
@@ -190,7 +137,7 @@ function emptyEvent(team?: AiTeamColor): ParsedEvent {
   return {
     type: "goal",
     team,
-    scorer: playerRefFromId(null, []),
+    scorer: playerRefFromId(null),
     assist: null,
     count: 1,
     rawText: "",
@@ -200,21 +147,47 @@ function emptyEvent(team?: AiTeamColor): ParsedEvent {
 }
 
 export default function ConfirmMatchDayPage() {
+  const { id } = useParams<{ id: string }>();
+  const [revision, setRevision] = useState(0);
+  const match = useAdminQuery<MatchDay>(`/api/matchdays/${encodeURIComponent(id)}?view=confirm`, revision);
+  const directory = useAdminQuery<Player[]>("/api/players?view=roster", revision);
+  if (match.error || directory.error) {
+    return <Alert type="error" showIcon message="加载失败" description={match.error || directory.error}
+      action={<Button onClick={() => setRevision((n) => n + 1)}>重试</Button>} />;
+  }
+  if (match.loading || directory.loading || !match.data || !directory.data) return <Spin className="detail-loading" />;
+  const latest = match.data.parseResults?.[0]?.parsedJson as ParsedMatch | undefined;
+  if (!latest?.matchType) {
+    const entry = match.data.type === "INTERNAL"
+      ? getInternalEntryPath(normalizeInternalFormat(match.data.internalFormat)) : "/matchdays/external";
+    return <Alert type="info" showIcon message="当前比赛还没有可确认的解析结果"
+      description="请返回录入页补充赛后文本并完成解析。"
+      action={<Button href={`${entry}?edit=${encodeURIComponent(id)}`}>返回录入</Button>} />;
+  }
+  return <MatchReview key={id} day={match.data} directory={directory.data} result={latest} />;
+}
+
+function MatchReview({ day, directory, result }: { day: MatchDay; directory: Player[]; result: ParsedMatch }) {
   const { message, modal } = App.useApp();
   const router = useRouter();
-  const params = useParams<{ id: string }>();
-  const [matchDay, setMatchDay] = useState<MatchDay | null>(null);
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [parsed, setParsed] = useState<ParsedMatch | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [initial] = useState(() => {
+    const restored = restoreEventTeams(result, day);
+    const trials = assignAutomaticTrials(restored, day.trialPlayers ?? [], () => crypto.randomUUID());
+    return {
+      match: { ...day, trialPlayers: trials.map((trial) => ({ ...trial, matchDayId: day.id })) },
+      parsed: restored
+    };
+  });
+  const [matchDay, setMatchDay] = useState<MatchDay>(initial.match);
+  const [players, setPlayers] = useState(directory);
+  const [parsed, setParsed] = useState(initial.parsed);
+  const [writing, setWriting] = useState(false);
+  const [openingReport, openReport] = useTransition();
+  const saving = writing || openingReport;
   const submitting = useRef(false);
   const [pendingEventConfirmation, setPendingEventConfirmation] = useState<{ confirmationToken?: string } | null>(null);
   const [eventConfirmationToken, setEventConfirmationToken] = useState<string>();
-  const [sourceOpen, setSourceOpen] = useState(false);
-  useEffect(() => {
-    setSourceOpen(window.matchMedia("(min-width: 960px)").matches);
-  }, []);
+  const [sourceOpen, setSourceOpen] = useState(() => window.matchMedia("(min-width: 960px)").matches);
   const [confirmationError, setConfirmationError] = useState<string>();
   const [pendingTeamResults, setPendingTeamResults] = useState<TeamRankingPreview[]>([]);
   const [manualTeamRanks, setManualTeamRanks] = useState<Record<InternalTeamColor, number>>({
@@ -223,7 +196,6 @@ export default function ConfirmMatchDayPage() {
     BLUE: 3,
     WHITE: 4
   });
-  const [loadError, setLoadError] = useState<string>();
   const [aliasDrafts, setAliasDrafts] = useState<AliasDraft[]>([]);
   const [aliasDraft, setAliasDraft] = useState<AliasDraft>({
     playerId: "",
@@ -231,54 +203,30 @@ export default function ConfirmMatchDayPage() {
     aliasType: "MANUAL"
   });
 
-  const internalFormat = normalizeInternalFormat(matchDay?.internalFormat);
+  const internalFormat = normalizeInternalFormat(matchDay.internalFormat);
   const expectedTeamCount = getInternalTeams(internalFormat).length;
+  const playersById = useMemo(() => new Map(players.map((player) => [player.id, player])), [players]);
+  const teams = useMemo(() => indexRoster(matchDay.assignments ?? []), [matchDay.assignments]);
   const playerOptions = useMemo(
     () => players.map((player) => ({ label: player.name, value: player.id })),
     [players]
   );
   const participantOptions = useMemo(() => [...playerOptions,
-    ...(matchDay?.trialPlayers ?? []).map((trial) => ({ label: `${trial.name}（${trial.confirmed ? "试训" : "试训待确认"}）`, value: `trial:${trial.id}` }))
-  ], [playerOptions, matchDay?.trialPlayers]);
+    ...(matchDay.trialPlayers ?? []).map((trial) => ({ label: `${trial.name}（${trial.confirmed ? "试训" : "试训待确认"}）`, value: `trial:${trial.id}` }))
+  ], [playerOptions, matchDay.trialPlayers]);
 
   function eventPlayerRef(value: string, rawName?: string): PlayerRef {
-    if (!value.startsWith("trial:")) return playerRefFromId(value, players, rawName);
-    const trial = matchDay?.trialPlayers?.find((item) => item.id === value.slice(6));
+    if (!value.startsWith("trial:")) return playerRefFromId(value, playersById, rawName);
+    const trial = matchDay.trialPlayers?.find((item) => item.id === value.slice(6));
     return { playerId: null, trialPlayerId: trial?.id ?? null, rawName: rawName || trial?.name || "", matchedName: trial?.name, confidence: 1, candidates: [] };
   }
 
-  async function load() {
-    setLoading(true);
-    try {
-      setLoadError(undefined);
-      const [matchRow, playerRows] = await Promise.all([
-        requestJson<MatchDay>(`/api/matchdays/${params.id}`),
-        requestJson<Player[]>("/api/players")
-      ]);
-      setPlayers(playerRows);
-      const parsedResult = (matchRow.parseResults?.[0]?.parsedJson ?? null) as ParsedMatch | null;
-      const restored = parsedResult ? restoreEventTeams(parsedResult, matchRow) : null;
-      const trials = restored ? assignAutomaticTrials(restored, matchRow.trialPlayers ?? [], () => crypto.randomUUID()) : matchRow.trialPlayers ?? [];
-      setMatchDay({ ...matchRow, trialPlayers: trials.map((trial) => ({ ...trial, matchDayId: matchRow.id })) });
-      setParsed(restored);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "加载解析结果失败");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-  }, [params.id]);
-
   const eventRows = useMemo<EventRow[]>(() => {
-    if (!parsed) return [];
     if (parsed.matchType === "internal") {
       return (parsed.games ?? []).flatMap((game, gameIndex) =>
         game.events.map((event, eventIndex) => ({
           ...event,
-          key: `${game.sectionNo}-${eventIndex}-${event.rawText}`,
+          key: `${gameIndex}:${eventIndex}`,
           gameIndex,
           eventIndex,
           sectionNo: game.sectionNo
@@ -287,24 +235,28 @@ export default function ConfirmMatchDayPage() {
     }
     return (parsed.events ?? []).map((event, eventIndex) => ({
       ...event,
-      key: `external-${eventIndex}-${event.rawText}`,
+      key: `external:${eventIndex}`,
       eventIndex
     }));
-  }, [parsed]);
+  }, [parsed.matchType, parsed.games, parsed.events]);
 
-  const eventInspection = useMemo(() => parsed?.matchType === "internal" && matchDay
+  const eventInspection = useMemo(() => parsed.matchType === "internal"
     ? inspectInternalEvents({ games: parsed.games ?? [] }, matchDay.assignments ?? [], matchDay.trialPlayers ?? [])
-    : { issues: [], exceptions: [], resolutions: [] }, [parsed, matchDay]);
+    : { issues: [], exceptions: [], resolutions: [] },
+    [parsed.matchType, parsed.games, matchDay.assignments, matchDay.trialPlayers]);
+  const exceptionalKeys = useMemo(
+    () => new Set(eventInspection.exceptions.map((row) => row.key)), [eventInspection.exceptions]
+  );
 
   const awardRows = useMemo<AwardRow[]>(() =>
-    (parsed?.awards ?? []).flatMap((award, awardIndex) => {
+    (parsed.awards ?? []).flatMap((award, awardIndex) => {
       if (award.players.length === 0) {
         return [{
           key: `award-${awardIndex}-empty`,
           awardIndex,
           playerIndex: -1,
           award,
-          player: playerRefFromId(null, [])
+          player: playerRefFromId(null)
         }];
       }
 
@@ -316,49 +268,34 @@ export default function ConfirmMatchDayPage() {
         player
       }));
     }),
-    [parsed]
+    [parsed.awards]
   );
 
-  function updateParsed(mutator: (next: ParsedMatch) => void) {
+  function updateParsed(update: (current: ParsedMatch) => ParsedMatch) {
     if (submitting.current) return;
     setEventConfirmationToken(undefined);
     setPendingTeamResults([]);
     setConfirmationError(undefined);
     setPendingEventConfirmation((current) => current ? {} : null);
-    setParsed((current) => {
-      if (!current) return current;
-      const next = cloneParsed(current);
-      mutator(next);
-      return next;
-    });
+    setParsed(update);
   }
 
-  function updateGame(gameIndex: number, patch: Partial<ParsedGame>) {
-    updateParsed((next) => {
-      if (next.matchType !== "internal" || !next.games?.[gameIndex]) return;
-      next.games[gameIndex] = { ...next.games[gameIndex], ...patch };
+  function updateGame(index: number, patch: Partial<ParsedGame>) {
+    updateParsed((current) => !current.games ? current : {
+      ...current, games: updateAt(current.games, index, (game) => ({ ...game, ...patch }))
     });
   }
 
   function changeTrials(trials: TrialDraft[]) {
     if (submitting.current) return;
-    setMatchDay((current) => current ? { ...current, trialPlayers: trials } : current);
-    updateParsed((next) => {
-      for (const game of next.games ?? []) for (const event of game.events) {
-        for (const field of ["scorer", "assist"] as const) {
-          const ref = event[field];
-          if (!ref || ref.playerId || ref.trialPlayerId) continue;
-          const trial = trials.find((item) => item.name === ref.rawName.trim());
-          if (trial) event[field] = { ...ref, trialPlayerId: trial.id, matchedName: trial.name };
-        }
-      }
-    });
+    setMatchDay((current) => ({ ...current, trialPlayers: trials }));
+    updateParsed((current) => assignPendingTrials(current, trials));
   }
 
   async function resolveTrial(trialId: string, choice: TrialIdentityChoice) {
-    if (submitting.current || !matchDay || !parsed) return;
+    if (submitting.current) return;
     submitting.current = true;
-    setSaving(true);
+    setWriting(true);
     try {
       const result = await requestJson<TrialResolutionResponse>("/api/players/resolve-trial", {
         method: "POST", body: JSON.stringify({ trialId, ...choice, matchDayId: matchDay.id,
@@ -366,131 +303,81 @@ export default function ConfirmMatchDayPage() {
           participantCorrections: matchDay.participantCorrections ?? [], parsedJson: parsed })
       });
       setPlayers((current) => [...current.filter((player) => player.id !== result.player.id), result.player]);
-      setMatchDay((current) => current ? { ...current, trialPlayers: result.trialPlayers,
-        participantCorrections: result.participantCorrections, updatedAt: result.matchDayVersion ?? current.updatedAt } : current);
+      setMatchDay((current) => ({ ...current, trialPlayers: result.trialPlayers,
+        participantCorrections: result.participantCorrections, updatedAt: result.matchDayVersion ?? current.updatedAt }));
       setParsed((result.parsedJson as ParsedMatch | undefined) ?? resolveTrialReferences(parsed, trialId, result.player).parsed);
       setEventConfirmationToken(undefined);
       setPendingEventConfirmation(null);
       setPendingTeamResults([]);
       setConfirmationError(undefined);
-    } finally { submitting.current = false; setSaving(false); }
+    } finally { submitting.current = false; setWriting(false); }
   }
 
-  function updateEvent(row: EventRow, patch: Partial<ParsedEvent>) {
-    updateParsed((next) => {
-      if (next.matchType === "internal") {
-        const game = next.games?.[row.gameIndex ?? -1];
-        if (!game?.events[row.eventIndex]) return;
-        game.events[row.eventIndex] = { ...game.events[row.eventIndex], ...patch };
-      } else if (next.events?.[row.eventIndex]) {
-        next.events[row.eventIndex] = { ...next.events[row.eventIndex], ...patch };
-      }
-    });
+  function updateEvent(row: Pick<EventRow, "gameIndex" | "eventIndex">, patch: Partial<ParsedEvent>) {
+    updateParsed((current) => changeEvents(current, row.gameIndex,
+      (events) => updateAt(events, row.eventIndex, (event) => ({ ...event, ...patch }))));
   }
 
   function moveEvent(row: EventRow, sectionNo: number) {
-    updateParsed((next) => {
-      if (next.matchType !== "internal" || row.gameIndex === undefined) return;
-      const fromGame = next.games?.[row.gameIndex];
-      const toGame = next.games?.find((game) => game.sectionNo === sectionNo);
-      if (!fromGame || !toGame) return;
-      const [event] = fromGame.events.splice(row.eventIndex, 1);
-      if (event) toGame.events.push(event);
-    });
+    const { gameIndex, eventIndex } = row;
+    if (gameIndex !== undefined) updateParsed((current) => moveReviewEvent(current, gameIndex, eventIndex, sectionNo));
   }
 
   function deleteEvent(row: EventRow) {
-    updateParsed((next) => {
-      if (next.matchType === "internal") {
-        const game = next.games?.[row.gameIndex ?? -1];
-        if (!game) return;
-        game.events.splice(row.eventIndex, 1);
-      } else {
-        next.events?.splice(row.eventIndex, 1);
-      }
-    });
+    updateParsed((current) => changeEvents(current, row.gameIndex,
+      (events) => events.filter((_, index) => index !== row.eventIndex)));
   }
 
   function addEvent(type: ParsedEvent["type"] = "goal") {
-    updateParsed((next) => {
-      if (next.matchType === "internal") {
-        const game = next.games?.[0];
-        if (!game) return;
-        game.events.push({ ...emptyEvent(), type });
-      } else {
-        next.events = [...(next.events ?? []), emptyEvent("external")];
-      }
-    });
+    updateParsed((current) => changeEvents(current, 0, (events) => [
+      ...events, current.matchType === "internal" ? { ...emptyEvent(), type } : emptyEvent("external")
+    ]));
   }
 
   function updateBonus(index: number, patch: Partial<BonusPoint>) {
-    updateParsed((next) => {
-      if (!next.bonusPoints?.[index]) return;
-      next.bonusPoints[index] = { ...next.bonusPoints[index], ...patch };
-    });
+    updateParsed((current) => ({
+      ...current, bonusPoints: updateAt(current.bonusPoints ?? [], index, (bonus) => ({ ...bonus, ...patch }))
+    }));
   }
 
   function deleteBonus(index: number) {
-    updateParsed((next) => {
-      next.bonusPoints?.splice(index, 1);
-    });
+    updateParsed((current) => ({ ...current, bonusPoints: current.bonusPoints?.filter((_, i) => i !== index) }));
   }
 
   function addBonus() {
-    updateParsed((next) => {
-      next.bonusPoints = [
-        ...(next.bonusPoints ?? []),
-        {
-          player: playerRefFromId(null, players),
-          points: 1,
-          reason: "",
-          rawText: ""
-        }
-      ];
-    });
+    updateParsed((current) => ({
+      ...current,
+      bonusPoints: [...(current.bonusPoints ?? []), { player: playerRefFromId(null), points: 1, reason: "", rawText: "" }]
+    }));
   }
 
   function updateAward(row: AwardRow, patch: Partial<ParsedAward>) {
-    updateParsed((next) => {
-      if (!next.awards?.[row.awardIndex]) return;
-      next.awards[row.awardIndex] = { ...next.awards[row.awardIndex], ...patch };
-    });
+    updateParsed((current) => ({
+      ...current, awards: updateAt(current.awards ?? [], row.awardIndex, (award) => ({ ...award, ...patch }))
+    }));
   }
 
   function updateAwardPlayer(row: AwardRow, playerId: string) {
-    updateParsed((next) => {
-      const award = next.awards?.[row.awardIndex];
-      if (!award) return;
-      const player = playerRefFromId(playerId, players, row.player.rawName);
-      if (row.playerIndex < 0) award.players.push(player);
-      else award.players[row.playerIndex] = player;
-    });
+    const player = playerRefFromId(playerId, playersById, row.player.rawName);
+    const players = row.playerIndex < 0
+      ? [...row.award.players, player]
+      : updateAt(row.award.players, row.playerIndex, () => player);
+    updateAward(row, { players });
   }
 
   function deleteAwardRow(row: AwardRow) {
-    updateParsed((next) => {
-      const award = next.awards?.[row.awardIndex];
-      if (!award) return;
-      if (row.playerIndex < 0 || award.players.length <= 1) {
-        next.awards?.splice(row.awardIndex, 1);
-      } else {
-        award.players.splice(row.playerIndex, 1);
-      }
-    });
+    if (row.playerIndex < 0 || row.award.players.length <= 1) {
+      updateParsed((current) => ({ ...current, awards: current.awards?.filter((_, i) => i !== row.awardIndex) }));
+    } else {
+      updateAward(row, { players: row.award.players.filter((_, i) => i !== row.playerIndex) });
+    }
   }
 
   function addAward() {
-    updateParsed((next) => {
-      next.awards = [
-        ...(next.awards ?? []),
-        {
-          name: "最佳后卫",
-          players: [playerRefFromId(null, players)],
-          points: 0,
-          rawText: ""
-        }
-      ];
-    });
+    updateParsed((current) => ({
+      ...current,
+      awards: [...(current.awards ?? []), { name: "最佳后卫", players: [playerRefFromId(null)], points: 0, rawText: "" }]
+    }));
   }
 
   function addAliasDraft() {
@@ -500,12 +387,11 @@ export default function ConfirmMatchDayPage() {
   }
 
   function validateBeforeConfirm() {
-    if (!parsed) return "没有可确认的解析结果";
     const events = parsed.matchType === "internal" ? parsed.games?.flatMap((game) => game.events) ?? [] : parsed.events ?? [];
     if (events.some((event) => !event.scorer.playerId && !event.scorer.trialPlayerId)) {
       return "仍有进球球员没有匹配，请先在表格里选择球员";
     }
-    if (matchDay?.trialPlayers?.some((trial) => !trial.confirmed)) return "仍有试训球员待确认，请在试训区域确认身份或匹配正式球员";
+    if (matchDay.trialPlayers?.some((trial) => !trial.confirmed)) return "仍有试训球员待确认，请在试训区域确认身份或匹配正式球员";
     if (eventInspection.issues.length) return eventInspection.issues[0];
     if ((parsed.awards ?? []).some((award) => award.players.length === 0 || award.players.some((player) => !player.playerId))) {
       return "仍有奖项球员没有匹配，请先在奖项表里选择球员";
@@ -517,13 +403,12 @@ export default function ConfirmMatchDayPage() {
   }
 
   function returnToEdit() {
-    if (!matchDay) return;
     const entryPath = matchDay.type === "INTERNAL" ? getInternalEntryPath(internalFormat) : "/matchdays/external";
-    router.push(`${entryPath}?edit=${params.id}`);
+    router.push(`${entryPath}?edit=${day.id}`);
   }
 
   async function confirm(ranks?: ManualTeamRank[], confirmationToken?: string, approveExceptions = false) {
-    if (submitting.current) return;
+    if (submitting.current || saving) return;
     const error = validateBeforeConfirm();
     if (error) { message.error(error); return; }
     if (ranks && (
@@ -534,19 +419,19 @@ export default function ConfirmMatchDayPage() {
       return;
     }
     submitting.current = true;
-    setSaving(true);
+    setWriting(true);
     setConfirmationError(undefined);
     try {
       let token = confirmationToken;
       // A dialog edit needs a new proof for exactly the content the operator just approved.
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const response = await fetch(`/api/matchdays/${params.id}/confirm`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ parsedJson: parsed, matchDayVersion: matchDay?.updatedAt,
+        const response = await fetch(`/api/matchdays/${day.id}/confirm`, {
+          method: "POST", headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
+          body: JSON.stringify({ parsedJson: parsed, matchDayVersion: matchDay.updatedAt,
             eventConfirmationToken: token, saveAliases: aliasDrafts, manualTeamRanks: ranks,
-            ...(parsed?.matchType === "internal" ? { teamAssignments: matchDay?.assignments, trialPlayers: matchDay?.trialPlayers ?? [] } : {}) })
+            ...(parsed.matchType === "internal" ? { teamAssignments: matchDay.assignments, trialPlayers: matchDay.trialPlayers ?? [] } : {}) })
         });
-        const payload = (await response.json().catch(() => ({}))) as {
+        const payload = (response.ok ? {} : await response.json().catch(() => ({}))) as {
           code?: string; message?: string; teamResults?: TeamRankingPreview[];
           exceptions?: EventException[]; confirmationToken?: string;
         };
@@ -572,8 +457,8 @@ export default function ConfirmMatchDayPage() {
         setPendingTeamResults([]);
         setPendingEventConfirmation(null);
         setEventConfirmationToken(undefined);
-        message.success(matchDay?.parseStatus === "CONFIRMED" ? "修改已保存并重新入库" : "已确认入库");
-        router.push(`/matchdays/${params.id}/share`);
+        message.success(matchDay.parseStatus === "CONFIRMED" ? "修改已保存并重新入库" : "已确认入库");
+        openReport(() => router.push(`/matchdays/${day.id}/share`));
         return;
       }
     } catch (submitError) {
@@ -582,7 +467,7 @@ export default function ConfirmMatchDayPage() {
       message.error(text);
     } finally {
       submitting.current = false;
-      setSaving(false);
+      setWriting(false);
     }
   }
 
@@ -634,7 +519,7 @@ export default function ConfirmMatchDayPage() {
   const eventColumns: ColumnsType<EventRow> = [
     {
       title: "事件类型", key: "type", width: 134,
-      render: (_, row) => parsed?.matchType === "internal" ? (
+      render: (_, row) => parsed.matchType === "internal" ? (
         <Select aria-label={eventLabel(row, "类型")} style={{ width: 110 }} value={row.type} disabled={saving}
           options={[{ label: "普通进球", value: "goal" }, { label: "乌龙球", value: "own_goal" }]}
           onChange={(type: ParsedEvent["type"]) => {
@@ -648,7 +533,7 @@ export default function ConfirmMatchDayPage() {
     },
     {
       title: "节次", key: "section", width: 116, fixed: "left",
-      render: (_, row) => parsed?.matchType === "internal" ? (
+      render: (_, row) => parsed.matchType === "internal" ? (
         <Select aria-label={eventLabel(row, "节次")} style={{ width: 92 }} value={row.sectionNo} disabled={saving}
           options={(parsed.games ?? []).map((game) => ({ label: "第 " + game.sectionNo + " 节", value: game.sectionNo }))}
           onChange={(sectionNo) => moveEvent(row, sectionNo)} />
@@ -657,9 +542,9 @@ export default function ConfirmMatchDayPage() {
     {
       title: "得分队伍", key: "team", width: 136,
       render: (_, row) => {
-        const game = parsed?.games?.[row.gameIndex ?? -1];
-        if (parsed?.matchType !== "internal" || !game) return <Tag>队外</Tag>;
-        const exceptional = eventInspection.exceptions.some((item) => item.key === row.gameIndex + ":" + row.eventIndex);
+        const game = parsed.games?.[row.gameIndex ?? -1];
+        if (parsed.matchType !== "internal" || !game) return <Tag>队外</Tag>;
+        const exceptional = exceptionalKeys.has(row.key);
         return <Space direction="vertical" size={4}>
           <Select aria-label={eventLabel(row, "得分队")} style={{ width: 110 }} disabled={saving}
             value={row.team} placeholder="选择得分队" status={!row.team ? "warning" : undefined}
@@ -672,20 +557,20 @@ export default function ConfirmMatchDayPage() {
     {
       title: "进球／乌龙球员", key: "player", width: 168, fixed: "left",
       render: (_, row) => {
-        const originalTeam = matchDay ? assignedTeamForPlayer(matchDay, row.scorer.playerId) : undefined;
+        const originalTeam = rosterTeam(row.scorer.playerId, teams);
         return <Space direction="vertical" size={4}>
           <Select aria-label={eventLabel(row, "球员")} showSearch optionFilterProp="label" style={{ width: 144 }}
             disabled={saving} value={row.scorer.trialPlayerId ? `trial:${row.scorer.trialPlayerId}` : row.scorer.playerId ?? undefined} options={participantOptions}
             status={!row.scorer.playerId && !row.scorer.trialPlayerId ? "error" : undefined}
             onChange={(playerId) => {
-              const game = parsed?.games?.[row.gameIndex ?? -1];
+              const game = parsed.games?.[row.gameIndex ?? -1];
               const scorer = eventPlayerRef(playerId, row.scorer.rawName);
-              const team = game && matchDay
-                ? row.team ?? (row.needsTeamSelection ? undefined : defaultEventTeam({ ...row, scorer }, game, matchDay.assignments ?? []))
+              const team = game
+                ? row.team ?? (row.needsTeamSelection ? undefined : defaultEventTeam({ ...row, scorer }, game, teams))
                 : "external";
               updateEvent(row, { scorer, team, needsReview: true });
             }} />
-          {parsed?.matchType === "internal" ? <Typography.Text type="secondary">
+          {parsed.matchType === "internal" ? <Typography.Text type="secondary">
             {row.scorer.trialPlayerId ? "试训，不计正式个人数据" : originalTeam ? `当天${teamLabels[originalTeam]}` : "正式球员 · 当天未分队 · 代打"}
           </Typography.Text> : null}
         </Space>;
@@ -694,13 +579,13 @@ export default function ConfirmMatchDayPage() {
     {
       title: "助攻球员", key: "assist", width: 168,
       render: (_, row) => {
-        const originalTeam = matchDay ? assignedTeamForPlayer(matchDay, row.assist?.playerId) : undefined;
+        const originalTeam = rosterTeam(row.assist?.playerId, teams);
         return <Space direction="vertical" size={4}>
           <Select aria-label={eventLabel(row, "助攻")} allowClear showSearch optionFilterProp="label" style={{ width: 144 }}
             value={row.assist?.trialPlayerId ? `trial:${row.assist.trialPlayerId}` : row.assist?.playerId ?? undefined} options={participantOptions} disabled={saving || row.type === "own_goal"}
             placeholder={row.type === "own_goal" ? "乌龙球不计助攻" : "无助攻"}
             onChange={(playerId) => updateEvent(row, { assist: playerId ? eventPlayerRef(playerId, row.assist?.rawName) : null })} />
-          {row.assist && parsed?.matchType === "internal" ? <Typography.Text type="secondary">{row.assist.trialPlayerId ? "试训，不计正式个人数据" : originalTeam ? `当天${teamLabels[originalTeam]}` : "正式球员 · 当天未分队 · 代打"}</Typography.Text> : null}
+          {row.assist && parsed.matchType === "internal" ? <Typography.Text type="secondary">{row.assist.trialPlayerId ? "试训，不计正式个人数据" : originalTeam ? `当天${teamLabels[originalTeam]}` : "正式球员 · 当天未分队 · 代打"}</Typography.Text> : null}
         </Space>;
       }
     },
@@ -722,7 +607,7 @@ export default function ConfirmMatchDayPage() {
     {
       title: "操作", key: "actions", width: 146,
       render: (_, row) => <Space>
-        {parsed?.matchType === "internal" && row.type === "goal" ? <Button size="small" disabled={saving} aria-label={eventLabel(row, "转为乌龙球")} onClick={() => {
+        {parsed.matchType === "internal" && row.type === "goal" ? <Button size="small" disabled={saving} aria-label={eventLabel(row, "转为乌龙球")} onClick={() => {
           const game = parsed.games?.[row.gameIndex ?? -1];
           const team = game && row.team ? (row.team === game.teamA ? game.teamB : game.teamA) : row.team;
           modal.confirm({ title: "转为乌龙球", content: "乌龙球无助攻，转换后将清空助攻并移入乌龙球区域；请核对受益队。", okText: "确认转换", cancelText: "取消", onOk: () => updateEvent(row, { type: "own_goal", team, assist: null, needsReview: true }) });
@@ -733,7 +618,7 @@ export default function ConfirmMatchDayPage() {
   ];
 
   function columnsForEvents(ownGoal: boolean): ColumnsType<EventRow> {
-    const internal = parsed?.matchType === "internal";
+    const internal = parsed.matchType === "internal";
     return eventColumns
       .filter(({ key }) => internal ? key !== (ownGoal ? "assist" : "type") : !["section", "type", "team"].includes(String(key)))
       .sort((left, right) => Number(!!right.fixed) - Number(!!left.fixed))
@@ -800,7 +685,7 @@ export default function ConfirmMatchDayPage() {
           style={{ width: 180 }}
           value={bonus.player.playerId ?? undefined}
           options={playerOptions}
-          onChange={(playerId) => updateBonus(index, { player: playerRefFromId(playerId, players, bonus.player.rawName) })}
+          onChange={(playerId) => updateBonus(index, { player: playerRefFromId(playerId, playersById, bonus.player.rawName) })}
         />
       )
     },
@@ -830,7 +715,7 @@ export default function ConfirmMatchDayPage() {
     }
   ];
 
-  const isEditingConfirmed = matchDay?.parseStatus === "CONFIRMED";
+  const isEditingConfirmed = matchDay.parseStatus === "CONFIRMED";
   return (
     <div className="confirmation">
       <div className="confirm-dock">
@@ -848,10 +733,10 @@ export default function ConfirmMatchDayPage() {
             )}
           </div>
           <Space wrap>
-            <Button icon={<ArrowLeft size={16} />} onClick={returnToEdit} disabled={!matchDay}>
+            <Button icon={<ArrowLeft size={16} />} onClick={returnToEdit} disabled={saving}>
               返回修改
             </Button>
-            <Button type="primary" icon={<Save size={16} />} onClick={() => void confirm()} loading={saving} disabled={loading || !parsed}>
+            <Button type="primary" icon={<Save size={16} />} onClick={() => void confirm()} loading={saving} disabled={saving}>
               {isEditingConfirmed ? "保存修改并重新入库" : "确认入库"}
             </Button>
           </Space>
@@ -863,8 +748,6 @@ export default function ConfirmMatchDayPage() {
           </details>
         )}
       </div>
-
-      {loadError ? <Alert type="error" showIcon message="加载失败" description={loadError} style={{ marginBottom: 16 }} /> : null}
 
       {confirmationError && !pendingEventConfirmation ? <Alert type="error" showIcon message={confirmationError} style={{ marginBottom: 16 }} /> : null}
 
@@ -878,7 +761,7 @@ export default function ConfirmMatchDayPage() {
         />
       ) : null}
 
-      {parsed?.uncertainItems?.length ? (
+      {parsed.uncertainItems?.length ? (
         <Alert
           type="warning"
           showIcon
@@ -939,20 +822,20 @@ export default function ConfirmMatchDayPage() {
                 setAliasDrafts((current) => current.filter((_, itemIndex) => itemIndex !== index));
               }}
             >
-              {players.find((player) => player.id === draft.playerId)?.name}: {draft.rawName}
+              {playersById.get(draft.playerId)?.name}: {draft.rawName}
             </Tag>
           ))}
         </Space>
       </div>
-      {parsed?.matchType === "internal" ? (
+      {parsed.matchType === "internal" ? (
         <>
-        <TrialPlayersPanel trials={matchDay?.trialPlayers ?? []} players={players} games={parsed.games ?? []}
+        <TrialPlayersPanel trials={matchDay.trialPlayers ?? []} players={players} games={parsed.games ?? []}
           disabled={saving} onChange={changeTrials} onResolve={resolveTrial}
           onRemove={(trialId) => {
             if (eventRows.some((row) => row.scorer.trialPlayerId === trialId || row.assist?.trialPlayerId === trialId)) {
               message.warning("该试训球员仍有关联事件，请先更正或删除事件，或匹配正式球员"); return;
             }
-            changeTrials((matchDay?.trialPlayers ?? []).filter((trial) => trial.id !== trialId));
+            changeTrials((matchDay.trialPlayers ?? []).filter((trial) => trial.id !== trialId));
           }} />
 
         <div className="section-panel">
@@ -960,7 +843,6 @@ export default function ConfirmMatchDayPage() {
           <RecordTable className="game-table"
             size="middle"
             rowKey="sectionNo"
-            loading={loading}
             columns={gameColumns}
             dataSource={parsed.games ?? []}
             pagination={false}
@@ -975,11 +857,11 @@ export default function ConfirmMatchDayPage() {
           <Typography.Title level={4} style={{ margin: 0 }}>
             普通进球
           </Typography.Title>
-          <Button icon={<Plus size={16} />} onClick={() => addEvent()} disabled={loading || !parsed || saving}>
+          <Button icon={<Plus size={16} />} onClick={() => addEvent()} disabled={saving}>
             新增进球
           </Button>
         </div>
-        {parsed?.matchType === "internal" ? (
+        {parsed.matchType === "internal" ? (
           <Alert
             type="info"
             showIcon
@@ -988,16 +870,16 @@ export default function ConfirmMatchDayPage() {
             style={{ marginBottom: 16 }}
           />
         ) : null}
-        <RecordTable rowKey="key" className="event-table" size="middle" loading={loading} columns={columnsForEvents(false)}
+        <RecordTable rowKey="key" className="event-table" size="middle" columns={columnsForEvents(false)}
           dataSource={eventRows.filter((row) => row.type === "goal")} pagination={false}
           rowClassName={(row) => row.needsReview ? "review-row" : ""}
-          scroll={{ x: parsed?.matchType === "internal" ? 1030 : 820 }} />
+          scroll={{ x: parsed.matchType === "internal" ? 1030 : 820 }} />
       </div>
 
-      {parsed?.matchType === "internal" ? <section className="section-panel" aria-label="乌龙球">
+      {parsed.matchType === "internal" ? <section className="section-panel" aria-label="乌龙球">
         <div className="panel-heading">
           <Typography.Title level={4} style={{ margin: 0 }}>乌龙球</Typography.Title>
-          <Button icon={<Plus size={16} />} onClick={() => addEvent("own_goal")} disabled={loading || saving}>新增乌龙球</Button>
+          <Button icon={<Plus size={16} />} onClick={() => addEvent("own_goal")} disabled={saving}>新增乌龙球</Button>
         </div>
         <Typography.Paragraph type="secondary">仅计受益队比分。正式球员独立累计乌龙数，不计普通进球和助攻。</Typography.Paragraph>
         <RecordTable rowKey="key" className="event-table" size="middle" columns={columnsForEvents(true)}
@@ -1034,19 +916,16 @@ export default function ConfirmMatchDayPage() {
           rowKey={(_, index) => `bonus-${index}`}
           columns={bonusColumns}
           scroll={{ x: 800 }}
-          dataSource={parsed?.bonusPoints ?? []}
+          dataSource={parsed.bonusPoints ?? []}
           pagination={false}
         />
       </div>
 
       <MatchEventConfirmationModal open={pendingEventConfirmation !== null} exceptions={eventInspection.exceptions}
-        trialNames={(matchDay?.trialPlayers ?? []).map((trial) => trial.name)}
+        trialNames={(matchDay.trialPlayers ?? []).map((trial) => trial.name)}
         issues={eventInspection.issues} saving={saving} error={confirmationError}
         onCancel={() => { if (!saving) { setPendingEventConfirmation(null); setEventConfirmationToken(undefined); } }}
-        onTeamChange={(event, team) => {
-          const row = eventRows.find((item) => item.gameIndex === event.gameIndex && item.eventIndex === event.eventIndex);
-          if (row) updateEvent(row, { team, needsTeamSelection: false, needsReview: true });
-        }}
+        onTeamChange={(event, team) => updateEvent(event, { team, needsTeamSelection: false, needsReview: true })}
         onConfirm={() => void confirm(undefined, pendingEventConfirmation?.confirmationToken, true)} />
       <Modal
         title={internalFormat === "FOUR_TEAM" ? "人工确认四队排名" : "人工确认三队排名"}

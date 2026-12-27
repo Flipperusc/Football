@@ -1,371 +1,104 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  Alert,
-  App,
-  AutoComplete,
-  Button,
-  Checkbox,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Upload
-} from "antd";
-import { RecordTable } from "@/components/RecordTable";
+import { Alert, App, Button, Input, Popconfirm, Select, Space, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import { Users, Plus, Search, SlidersHorizontal, Trash2, UserPlus, X } from "lucide-react";
+import { RecordTable } from "@/components/RecordTable";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { Users, Plus, Save, Search, SlidersHorizontal, Trash2, UserPlus, X } from "lucide-react";
 import { PlayerBulkImport } from "@/components/PlayerBulkImport";
-import type { Player, Season } from "@/lib/client-types";
-import { getRequestErrorMessage, requestJson } from "@/lib/client-types";
-import { getDisplayImageUrl, normalizeImageUrl } from "@/lib/image-url";
+import { PlayerEditor } from "@/components/PlayerEditor";
+import { PlayerAdjustmentModal } from "@/components/PlayerAdjustmentModal";
+import { useAdminQuery } from "@/components/useAdminQuery";
+import { ApiRequestError, getRequestErrorMessage, requestJson, type Player } from "@/lib/client-types";
 import { filterPlayersByName } from "@/lib/player-search";
-import {
-  formatStatAdjustmentValue,
-  statAdjustmentMetricLabels
-} from "@/lib/stat-adjustments";
+import type { ImportReceipt } from "@/lib/player-import-preview";
 
-type PlayerFormValues = {
-  name: string;
-  jerseyNumber?: number;
-  jerseyName?: string;
-  omitJerseyName?: boolean;
-  position?: string;
-  avatarUrl?: string;
-  status?: "ACTIVE" | "INACTIVE";
-  aliasesText?: string;
-};
-
-function JerseyNameFields() {
-  const omit = Form.useWatch("omitJerseyName");
-  return (
-    <div className="form-grid" style={{ alignItems: "end" }}>
-      <Form.Item name="jerseyName" label="球衣印名">
-        <Input disabled={omit} maxLength={32} placeholder="留空沿用球员姓名" />
-      </Form.Item>
-      <Form.Item name="omitJerseyName" valuePropName="checked">
-        <Checkbox>背面只印号码</Checkbox>
-      </Form.Item>
-    </div>
-  );
-}
-
-function jerseyFields(values: PlayerFormValues) {
-  return {
-    jerseyNumber: values.jerseyNumber ?? null,
-    jerseyName: values.omitJerseyName ? "" : values.jerseyName?.trim() || null
-  };
-}
-
-const positionOptions = [
-  { value: "前锋" },
-  { value: "中场" },
-  { value: "后卫" },
-  { value: "门将" }
-];
-
-type StatMetric =
-  | "INTERNAL_GOALS"
-  | "INTERNAL_ASSISTS"
-  | "INTERNAL_APPEARANCES"
-  | "INTERNAL_SEASON_POINTS"
-  | "EXTERNAL_GOALS"
-  | "EXTERNAL_ASSISTS"
-  | "EXTERNAL_APPEARANCES";
-
-type StatOperation = "SET" | "ADJUST";
-
-type AdjustmentFormValues = {
-  seasonId: string;
-  metric: StatMetric;
-  operation: StatOperation;
-  value: number;
-  reason: string;
-};
-
-type StatAdjustment = {
-  id: string;
-  seasonId: string;
-  metric: StatMetric;
-  operation: StatOperation;
-  value: number;
-  reason: string;
-  createdAt: string;
-  season?: Season;
-};
-
-const metricOptions: { label: string; value: StatMetric }[] = [
-  { label: "队内赛积分", value: "INTERNAL_SEASON_POINTS" },
-  { label: "队内进球", value: "INTERNAL_GOALS" },
-  { label: "队内助攻", value: "INTERNAL_ASSISTS" },
-  { label: "队外进球", value: "EXTERNAL_GOALS" },
-  { label: "队外助攻", value: "EXTERNAL_ASSISTS" },
-  { label: "队内出勤", value: "INTERNAL_APPEARANCES" },
-  { label: "队外出勤", value: "EXTERNAL_APPEARANCES" }
-];
-
-const metricLabels = statAdjustmentMetricLabels as Record<StatMetric, string>;
-function AvatarUpload({ value, onChange }: { value?: string; onChange?: (value?: string) => void }) {
-  const { message } = App.useApp();
-  const previewUrl = getDisplayImageUrl(value);
-
-  return (
-    <div className="avatar-upload-field">
-      <Upload.Dragger
-        accept="image/*"
-        customRequest={(options) => {
-          const uploadFile = options.file;
-          if (!(uploadFile instanceof File)) {
-            options.onError?.(new Error("请选择本地图片文件"));
-            return;
-          }
-
-          const body = new FormData();
-          body.append("file", uploadFile);
-
-          fetch("/api/uploads/player-avatar", {
-            method: "POST",
-            body
-          })
-            .then(async (response) => {
-              if (!response.ok) {
-                const payload = (await response.json().catch(() => null)) as { message?: string } | null;
-                throw new Error(payload?.message ?? "头像上传失败");
-              }
-              return response.json() as Promise<{ url: string }>;
-            })
-            .then((payload) => {
-              onChange?.(payload.url);
-              options.onSuccess?.(payload);
-            })
-            .catch((error) => {
-              options.onError?.(error instanceof Error ? error : new Error("头像上传失败"));
-            });
-        }}
-        onChange={({ file }) => {
-          if (file.status === "error") message.error(file.error?.message ?? "上传头像失败");
-        }}
-        maxCount={1}
-        showUploadList={false}
-      >
-        <div className="avatar-upload-content">
-          {previewUrl ? (
-            <span className="admin-player-avatar admin-player-avatar-large">
-              <img src={previewUrl} alt="球员头像" />
-            </span>
-          ) : (
-            <span className="avatar-upload-placeholder">+</span>
-          )}
-          <div>
-            <strong>点击上传或拖入头像</strong>
-            <span>支持 JPG、PNG、WEBP、GIF，最大 5MB</span>
-          </div>
-        </div>
-      </Upload.Dragger>
-      {value ? (
-        <Button size="small" style={{ marginTop: 8 }} onClick={() => onChange?.(undefined)}>
-          移除头像
-        </Button>
-      ) : null}
-    </div>
-  );
-}
+type Alias = NonNullable<Player["aliases"]>[number];
 
 export default function PlayersPage() {
   const { message } = App.useApp();
-  const [form] = Form.useForm<PlayerFormValues>();
-  const [editForm] = Form.useForm<PlayerFormValues>();
-  const [adjustmentForm] = Form.useForm<AdjustmentFormValues>();
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [action, setAction] = useState<"create" | "import">();
-  const [loadError, setLoadError] = useState<string>();
-  const [playerSearch, setPlayerSearch] = useState("");
-  const [seasons, setSeasons] = useState<Season[]>([]);
-  const [adjustments, setAdjustments] = useState<StatAdjustment[]>([]);
-  const [loading, setLoading] = useState(false);
-  const latestHistory = useRef(0);
-  const [adjustmentSaving, setAdjustmentSaving] = useState(false);
-  const [adjustmentLoading, setAdjustmentLoading] = useState(false);
-  const [deletingId, setDeletingId] = useState<string>();
-  const [editing, setEditing] = useState<Player | null>(null);
+  const [revision, setRevision] = useState(0);
+  const roster = useAdminQuery<Player[]>("/api/players", revision);
+  const [importing, setImporting] = useState(false);
+  const [receipt, setReceipt] = useState<ImportReceipt>();
+  const [editing, setEditing] = useState<Player | "new" | null>(null);
   const [adjusting, setAdjusting] = useState<Player | null>(null);
+  const [playerSearch, setPlayerSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [position, setPosition] = useState("");
+  const [page, setPage] = useState(1);
   const [aliasInputs, setAliasInputs] = useState<Record<string, string>>({});
-  const [deletingAliasId, setDeletingAliasId] = useState<string | null>(null);
-  const deleteAliasInFlight = useRef(false);
+  const [busy, setBusy] = useState<string>();
+  const refresh = () => setRevision((n) => n + 1);
+  const positions = useMemo(() => {
+    const names = new Set(roster.data?.map((player) => player.position?.trim()).filter((x): x is string => !!x));
+    return [...names].sort((a, b) => a.localeCompare(b, "zh-CN")).map((value) => ({ label: value, value }));
+  }, [roster.data]);
+  const filteredPlayers = useMemo(() =>
+    filterPlayersByName(roster.data ?? [], playerSearch).filter((player) =>
+      (!status || player.status === status) && (!position || player.position?.trim() === position)
+    ), [playerSearch, status, position, roster.data]);
+  const filtered = !!(playerSearch.trim() || status || position);
 
-  async function load() {
-    setLoading(true);
-    try {
-      const [playerRows, seasonRows] = await Promise.all([
-        requestJson<Player[]>("/api/players"),
-        requestJson<Season[]>("/api/seasons")
-      ]);
-      setPlayers(playerRows);
-      setSeasons(seasonRows);
-      setLoadError(undefined);
-    } catch (error) {
-      setLoadError(getRequestErrorMessage(error, "加载球员失败"));
-    } finally {
-      setLoading(false);
-    }
+  function updatePlayer(id: string, update: (previous: Player) => Player) {
+    roster.updateData((rows) => rows.map((row) => row.id === id ? update(row) : row));
   }
 
-  async function loadAdjustments(playerId: string, seasonId?: string) {
-    const request = ++latestHistory.current;
-    setAdjustments([]);
-    setAdjustmentLoading(true);
-    try {
-      const query = seasonId ? `?seasonId=${seasonId}` : "";
-      const rows = await requestJson<StatAdjustment[]>(`/api/players/${playerId}/stat-adjustments${query}`);
-      if (request === latestHistory.current) setAdjustments(rows);
-    } catch (error) {
-      if (request === latestHistory.current) message.error(getRequestErrorMessage(error, "调整历史加载失败"));
-    } finally {
-      if (request === latestHistory.current) setAdjustmentLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  async function createPlayer(values: PlayerFormValues) {
-    try {
-      await requestJson<Player>("/api/players", {
-        method: "POST",
-        body: JSON.stringify({
-          name: values.name,
-          ...jerseyFields(values),
-          position: values.position ?? null,
-          avatarUrl: normalizeImageUrl(values.avatarUrl) || null,
-          status: values.status ?? "ACTIVE",
-          aliases: (values.aliasesText ?? "")
-            .split(/[,，\n]/)
-            .map((alias) => alias.trim())
-            .filter(Boolean)
-            .map((alias) => ({ alias, aliasType: "MANUAL" }))
-        })
-      });
-      form.resetFields();
-      setAction(undefined);
-      message.success("已新增球员");
-      await load();
-    } catch (error) {
-      message.error(getRequestErrorMessage(error, "新增球员失败"));
-    }
-  }
-
-  async function updatePlayer(values: PlayerFormValues) {
-    if (!editing) return;
-    try {
-      await requestJson<Player>(`/api/players/${editing.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: values.name,
-          ...jerseyFields(values),
-          position: values.position ?? null,
-          avatarUrl: normalizeImageUrl(values.avatarUrl) || null,
-          status: values.status ?? "ACTIVE"
-        })
-      });
-      setEditing(null);
-      message.success("已更新球员");
-      await load();
-    } catch (error) {
-      message.error(getRequestErrorMessage(error, "更新球员失败"));
-    }
+  function saved(player: Player) {
+    if (editing && editing !== "new" && editing.name === player.name) updatePlayer(player.id, () => player);
+    else refresh(); // Let the database order new or renamed players consistently.
+    setEditing(null);
   }
 
   async function addAlias(playerId: string) {
     const alias = aliasInputs[playerId]?.trim();
-    if (!alias) return;
+    if (!alias || busy || roster.loading) return;
+    setBusy(playerId);
     try {
-      await requestJson(`/api/players/${playerId}/aliases`, {
-        method: "POST",
-        body: JSON.stringify({ alias, aliasType: "MANUAL" })
+      const added = await requestJson<Alias>(`/api/players/${playerId}/aliases`, {
+        method: "POST", body: JSON.stringify({ alias, aliasType: "MANUAL" })
       });
+      updatePlayer(playerId, (row) => ({ ...row, aliases: [...(row.aliases ?? []), added] }));
       setAliasInputs((current) => ({ ...current, [playerId]: "" }));
       message.success("已保存别名");
-      await load();
     } catch (error) {
       message.error(getRequestErrorMessage(error, "保存球员别名失败"));
+    } finally {
+      setBusy(undefined);
     }
   }
 
   async function deletePlayer(player: Player) {
-    setDeletingId(player.id);
+    if (busy || roster.loading) return;
+    setBusy(player.id);
     try {
-      await requestJson<{ ok: boolean }>(`/api/players/${player.id}`, {
-        method: "DELETE"
-      });
+      const version = player.updatedAt ? "?version=" + encodeURIComponent(player.updatedAt) : "";
+      await requestJson(`/api/players/${player.id}${version}`, { method: "DELETE" });
+      roster.updateData((rows) => rows.filter((row) => row.id !== player.id));
       message.success(`已删除球员“${player.name}”`);
-      await load();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "删除球员失败");
+      message.error(getRequestErrorMessage(error, "删除球员失败"));
+      if (error instanceof ApiRequestError && (error.status === 404 || error.code === "PLAYER_CHANGED")) refresh();
     } finally {
-      setDeletingId(undefined);
+      setBusy(undefined);
     }
   }
 
   async function deleteAlias(playerId: string, aliasId: string) {
-    if (deleteAliasInFlight.current) return;
-    deleteAliasInFlight.current = true;
-    setDeletingAliasId(aliasId);
+    if (busy || roster.loading) return;
+    setBusy(aliasId);
     try {
       await requestJson<void>(`/api/players/${playerId}/aliases/${aliasId}`, { method: "DELETE" });
+      updatePlayer(playerId, (row) => ({ ...row, aliases: row.aliases?.filter((alias) => alias.id !== aliasId) }));
       message.success("已删除别名");
-      await load();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "删除别名失败");
+      message.error(getRequestErrorMessage(error, "删除别名失败"));
     } finally {
-      deleteAliasInFlight.current = false;
-      setDeletingAliasId(null);
+      setBusy(undefined);
     }
   }
-
-  function openAdjustmentModal(player: Player) {
-    const defaultSeasonId = seasons.find((season) => season.status === "ACTIVE")?.id ?? seasons[0]?.id;
-    setAdjusting(player);
-    adjustmentForm.setFieldsValue({
-      seasonId: defaultSeasonId,
-      metric: "INTERNAL_SEASON_POINTS",
-      operation: "ADJUST",
-      value: 1,
-      reason: ""
-    });
-    void loadAdjustments(player.id, defaultSeasonId);
-  }
-
-  async function createAdjustment(values: AdjustmentFormValues) {
-    if (!adjusting || adjustmentSaving) return;
-    setAdjustmentSaving(true);
-    try {
-      await requestJson(`/api/players/${adjusting.id}/stat-adjustments`, {
-        method: "POST",
-        body: JSON.stringify(values)
-      });
-      message.success("手动数据变动已保存");
-      adjustmentForm.setFieldsValue({ value: 1, reason: "" });
-      await loadAdjustments(adjusting.id, values.seasonId);
-    } catch (error) {
-      message.error(getRequestErrorMessage(error, "保存调整失败"));
-    } finally {
-      setAdjustmentSaving(false);
-    }
-  }
-  const filteredPlayers = useMemo(
-    () => filterPlayersByName(players, playerSearch),
-    [playerSearch, players]
-  );
-
 
   const columns: ColumnsType<Player> = [
     {
@@ -402,7 +135,7 @@ export default function PlayersPage() {
         <Space wrap className="alias-list">
           {!aliases?.length && <span className="muted">—</span>}
           {(aliases ?? []).map((alias) => {
-            const isDeleting = deletingAliasId === alias.id;
+            const isDeleting = busy === alias.id;
 
             return (
               <Tag key={alias.id}>
@@ -411,12 +144,12 @@ export default function PlayersPage() {
                 <Popconfirm
                   title={`确认删除别名“${alias.alias}”？`}
                   onConfirm={() => deleteAlias(player.id, alias.id)}
-                  disabled={deletingAliasId !== null}
+                  disabled={!!busy}
                 >
                   <Button
                     aria-label={`删除别名 ${alias.alias}`}
                     danger
-                    disabled={deletingAliasId !== null}
+                    disabled={!!busy}
                     icon={<X size={14} />}
                     loading={isDeleting}
                     size="small"
@@ -436,13 +169,17 @@ export default function PlayersPage() {
       render: (_, player) => (
         <Space.Compact style={{ width: "100%" }}>
           <Input
+            aria-label={`${player.name}的新别名`}
+            disabled={busy === player.id}
+            onPressEnter={(event) => { if (!event.nativeEvent.isComposing) void addAlias(player.id); }}
             value={aliasInputs[player.id] ?? ""}
             onChange={(event) =>
               setAliasInputs((current) => ({ ...current, [player.id]: event.target.value }))
             }
             placeholder="新增别名"
           />
-          <Button aria-label={`给${player.name}新增别名`} icon={<Plus size={16} />} onClick={() => addAlias(player.id)} />
+          <Button aria-label={`给${player.name}新增别名`} icon={<Plus size={16} />}
+            disabled={!!busy || !aliasInputs[player.id]?.trim()} onClick={() => addAlias(player.id)} />
         </Space.Compact>
       )
     },
@@ -451,23 +188,8 @@ export default function PlayersPage() {
       width: 262,
       render: (_, player) => (
         <Space size={4}>
-          <Button type="link" size="small"
-            onClick={() => {
-              setEditing(player);
-              editForm.setFieldsValue({
-                name: player.name,
-                jerseyNumber: player.jerseyNumber ?? undefined,
-                jerseyName: player.jerseyName || undefined,
-                omitJerseyName: player.jerseyName === "",
-                position: player.position ?? undefined,
-                avatarUrl: player.avatarUrl ?? undefined,
-                status: player.status
-              });
-            }}
-          >
-            编辑
-          </Button>
-          <Button size="small" type="link" icon={<SlidersHorizontal size={16} />} onClick={() => openAdjustmentModal(player)}>
+          <Button type="link" size="small" disabled={!!busy} onClick={() => setEditing(player)}>编辑</Button>
+          <Button size="small" type="link" icon={<SlidersHorizontal size={16} />} onClick={() => setAdjusting(player)}>
             手动加减
           </Button>
           <Popconfirm
@@ -478,7 +200,7 @@ export default function PlayersPage() {
             okButtonProps={{ danger: true }}
             onConfirm={() => deletePlayer(player)}
           >
-            <Button danger type="text" size="small" icon={<Trash2 size={16} />} loading={deletingId === player.id}>
+            <Button danger type="text" size="small" disabled={!!busy} icon={<Trash2 size={16} />} loading={busy === player.id}>
               删除
             </Button>
           </Popconfirm>
@@ -487,184 +209,53 @@ export default function PlayersPage() {
     }
   ];
 
-  const adjustmentColumns: ColumnsType<StatAdjustment> = [
-    { title: "时间", dataIndex: "createdAt", render: (value: string) => value.slice(0, 10) },
-    { title: "赛季", render: (_, row) => row.season?.name ?? "-" },
-    { title: "指标", dataIndex: "metric", render: (metric: StatMetric) => metricLabels[metric] },
-    {
-      title: "操作",
-      render: (_, row) => (
-        <Tag color={row.operation === "ADJUST" && row.value < 0 ? "red" : "blue"}>{formatStatAdjustmentValue(row.operation, row.value)}</Tag>
-      )
-    },
-    { title: "原因", dataIndex: "reason" }
-  ];
-
   return (
     <>
       <div className="page-title">
         <h1>球员管理</h1>
         <div className="toolbar">
-          <Button icon={<Users size={16} />} onClick={() => setAction("import")}>批量录入</Button>
-          <Button type="primary" icon={<UserPlus size={16} />} onClick={() => setAction("create")}>新增球员</Button>
+          <Button icon={<Users size={16} />} onClick={() => setImporting(true)}>批量录入</Button>
+          <Button type="primary" icon={<UserPlus size={16} />} onClick={() => setEditing("new")}>新增球员</Button>
         </div>
       </div>
-      {loadError && <Alert showIcon type="error" message={loadError} action={<Button onClick={load}>重试</Button>} />}
+      {roster.error && <Alert showIcon type="error" message={roster.error} action={<Button onClick={refresh}>重试</Button>} />}
+      {receipt && <Alert showIcon type="warning" closable onClose={() => setReceipt(undefined)}
+        message={`本次提交已导入 ${receipt.createdCount} 名球员，另有 ${receipt.skipped.length} 名被跳过`}
+        description={<details>
+          <summary>查看跳过的姓名和原因</summary>
+          <ul>{receipt.skipped.map(({ name, reason }, index) => <li key={index}>{name} · {reason}</li>)}</ul>
+        </details>} />}
       <div className="section-panel">
-        <div className="panel-heading">
-          <Input
-            prefix={<Search size={16} />}
-            allowClear
-            value={playerSearch}
-            onChange={(event) => setPlayerSearch(event.target.value)}
-            placeholder="搜索姓名、别名、印名或号码"
-            aria-label="搜索球员姓名或别名、印名或号码"
-            style={{ width: "min(420px, 100%)" }}
-          />
-          <span className="muted">
-            {playerSearch.trim()
-              ? `找到 ${filteredPlayers.length} 名球员`
-              : `共 ${players.length} 名球员`}
-          </span>
+        <div className="roster-filters">
+          <Input prefix={<Search size={16} />} allowClear value={playerSearch}
+            onChange={(event) => { setPlayerSearch(event.target.value); setPage(1); }}
+            placeholder="搜索姓名、别名、印名或号码" aria-label="搜索球员姓名或别名、印名或号码" />
+          <Select value={status} aria-label="筛选球员状态" onChange={(value) => { setStatus(value); setPage(1); }}
+            options={[{ value: "", label: "全部状态" }, { value: "ACTIVE", label: "活跃" }, { value: "INACTIVE", label: "停用" }]} />
+          <Select value={position} aria-label="筛选球员位置" onChange={(value) => { setPosition(value); setPage(1); }}
+            options={[{ value: "", label: "全部位置" }, ...positions]} />
+          <span className="muted" role="status">{roster.loading ? "正在加载…" :
+            `${filtered ? "找到" : "共"} ${filteredPlayers.length} 名球员`}</span>
         </div>
         <RecordTable
-          rowKey="id" className="players-list"
-          loading={loading}
-          columns={columns}
-          dataSource={filteredPlayers}
-          locale={{ emptyText: loadError ? '球员加载失败' : playerSearch.trim() ? "未找到匹配的球员" : "暂无球员" }}
-          scroll={{ x: 994 }}
-          pagination={{ hideOnSinglePage: true }}
+          rowKey="id" className="players-list" loading={roster.loading} columns={columns}
+          dataSource={filteredPlayers} scroll={{ x: 994 }}
+          locale={{ emptyText: roster.error ? "球员加载失败" : filtered ? "未找到匹配的球员" : "暂无球员" }}
+          pagination={{
+            current: Math.min(page, Math.ceil(filteredPlayers.length / 10) || 1), onChange: setPage,
+            pageSize: 10, hideOnSinglePage: true, showSizeChanger: false
+          }}
         />
       </div>
-
-      <Modal title="批量录入球员" open={action === "import"} onCancel={() => setAction(undefined)}
-        footer={null} width={680}>
-        <PlayerBulkImport onImported={async () => { setAction(undefined); await load(); }} />
-      </Modal>
-      <Modal title="新增球员" open={action === "create"} onCancel={() => setAction(undefined)}
-        footer={null} width={560}>
-        <Form form={form} layout="vertical" onFinish={createPlayer}>
-          <div className="form-grid">
-            <Form.Item name="name" label="姓名" rules={[{ required: true }]}>
-              <Input placeholder="标准姓名" />
-            </Form.Item>
-            <Form.Item name="jerseyNumber" label="号码">
-              <InputNumber min={1} style={{ width: "100%" }} />
-            </Form.Item>
-            <Form.Item name="position" label="位置">
-              <AutoComplete options={positionOptions} placeholder="选择或输入位置" />
-            </Form.Item>
-            <Form.Item name="status" label="状态" initialValue="ACTIVE">
-              <Select
-                options={[
-                  { label: "活跃", value: "ACTIVE" },
-                  { label: "停用", value: "INACTIVE" }
-                ]}
-              />
-            </Form.Item>
-          </div>
-          <JerseyNameFields />
-          <Form.Item name="avatarUrl" label="头像">
-            <AvatarUpload />
-          </Form.Item>
-          <Form.Item name="aliasesText" label="初始别名">
-            <Input.TextArea rows={2} placeholder="可用逗号或换行分隔" />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" icon={<UserPlus size={16} />}>
-            新增球员
-          </Button>
-        </Form>
-      </Modal>
-      <Modal
-        title="编辑球员"
-        open={Boolean(editing)}
-        onCancel={() => setEditing(null)}
-        footer={null}
-        destroyOnClose
-      >
-        <Form form={editForm} layout="vertical" onFinish={updatePlayer}>
-          <Form.Item name="name" label="姓名" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="jerseyNumber" label="号码">
-            <InputNumber min={1} style={{ width: "100%" }} />
-          </Form.Item>
-          <JerseyNameFields />
-          <Form.Item name="position" label="位置">
-            <AutoComplete options={positionOptions} placeholder="选择或输入位置" />
-          </Form.Item>
-          <Form.Item name="avatarUrl" label="头像">
-            <AvatarUpload />
-          </Form.Item>
-          <Form.Item name="status" label="状态">
-            <Select
-              options={[
-                { label: "活跃", value: "ACTIVE" },
-                { label: "停用", value: "INACTIVE" }
-              ]}
-            />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" icon={<Save size={16} />}>
-            保存
-          </Button>
-        </Form>
-      </Modal>
-
-      <Modal
-        title={adjusting ? `手动加减数据：${adjusting.name}` : "手动加减数据"}
-        open={Boolean(adjusting)}
-        closable={!adjustmentSaving}
-        onCancel={() => { if (!adjustmentSaving) setAdjusting(null); }}
-        footer={null}
-        width={820}
-        destroyOnClose
-      >
-        <Form form={adjustmentForm} disabled={adjustmentSaving} layout="vertical" onFinish={createAdjustment}>
-          <div className="form-grid">
-            <Form.Item name="seasonId" label="赛季" rules={[{ required: true }]}>
-              <Select
-                options={seasons.map((season) => ({ label: season.name, value: season.id }))}
-                onChange={(seasonId) => {
-                  if (adjusting) void loadAdjustments(adjusting.id, seasonId);
-                }}
-              />
-            </Form.Item>
-            <Form.Item name="metric" label="指标" rules={[{ required: true }]}>
-              <Select options={metricOptions} />
-            </Form.Item>
-            <Form.Item name="operation" label="方式" rules={[{ required: true }]}>
-              <Select
-                options={[
-                  { label: "增加/减少", value: "ADJUST" },
-                  { label: "直接设置为", value: "SET" }
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="value" label="加减数值" extra="输入正数增加，输入负数减少，例如 +2 填 2，-1 填 -1" rules={[{ required: true }]}>
-              <InputNumber style={{ width: "100%" }} />
-            </Form.Item>
-          </div>
-          <Form.Item name="reason" label="原因" rules={[{ required: true, whitespace: true, message: "请填写调整原因" }]}>
-            <Input.TextArea rows={2} placeholder="例如：补录 7.5 队内赛第一节进球" />
-          </Form.Item>
-          <Button type="primary" loading={adjustmentSaving} htmlType="submit" icon={<Save size={16} />}>
-            保存变动记录
-          </Button>
-        </Form>
-
-        <Table
-          title={() => <strong>调整历史</strong>}
-          scroll={{ x: 600 }}
-          style={{ marginTop: 16 }}
-          rowKey="id"
-          size="small"
-          loading={adjustmentLoading}
-          columns={adjustmentColumns}
-          dataSource={adjustments}
-          pagination={{ pageSize: 5 }}
-        />
-      </Modal>
+      <PlayerBulkImport open={importing} players={roster.data} onClose={() => setImporting(false)}
+        onImported={(result) => {
+          setReceipt(result.skipped.length ? result : undefined);
+          setImporting(false);
+          refresh();
+        }} />
+      {editing && <PlayerEditor player={editing === "new" ? undefined : editing}
+        onClose={() => setEditing(null)} onSaved={saved} onStale={refresh} />}
+      {adjusting && <PlayerAdjustmentModal player={adjusting} onClose={() => setAdjusting(null)} />}
     </>
   );
 }

@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { loadSeasonStats } from "@/lib/server/stats";
+import { seasonResponse } from "@/lib/server/season-response";
+import { loadSeasonPlayerStats } from "@/lib/server/stats";
+import { buildSeasonRankings } from "@/lib/stats/season-rankings";
 
-export async function GET(_: Request, { params: routeParams }: { params: Promise<{ seasonId: string }> }) {
-  const params = await routeParams;
-  const stats = await loadSeasonStats(params.seasonId);
-  if (!stats) return NextResponse.json({ message: "Season not found" }, { status: 404 });
-  return NextResponse.json(stats.rankings);
+export async function GET(_: Request, { params }: { params: Promise<{ seasonId: string }> }) {
+  const { seasonId } = await params;
+  return seasonResponse(loadSeasonPlayerStats(seasonId), (players) => NextResponse.json(buildSeasonRankings(players)));
 }

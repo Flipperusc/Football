@@ -1,3 +1,5 @@
+import type { PlayerSeasonStats } from "./stats/types";
+
 export type StatAdjustmentMetric =
   | "INTERNAL_GOALS"
   | "INTERNAL_ASSISTS"
@@ -8,6 +10,20 @@ export type StatAdjustmentMetric =
   | "EXTERNAL_APPEARANCES";
 
 export type StatAdjustmentOperation = "SET" | "ADJUST";
+
+export const adjustmentFields = {
+  INTERNAL_GOALS: "internalGoals",
+  INTERNAL_ASSISTS: "internalAssists",
+  INTERNAL_APPEARANCES: "internalAppearances",
+  INTERNAL_SEASON_POINTS: "internalSeasonPoints",
+  EXTERNAL_GOALS: "externalGoals",
+  EXTERNAL_ASSISTS: "externalAssists",
+  EXTERNAL_APPEARANCES: "externalAppearances"
+} as const satisfies Record<StatAdjustmentMetric, keyof PlayerSeasonStats>;
+
+export function adjustedValue(current: number, operation: StatAdjustmentOperation, value: number) {
+  return operation === "SET" ? value : current + value;
+}
 
 export const statAdjustmentMetricLabels: Record<StatAdjustmentMetric, string> = {
   INTERNAL_SEASON_POINTS: "队内赛积分",

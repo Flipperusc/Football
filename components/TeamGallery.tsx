@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { Modal, Spin } from "antd";
 import {
   ChevronLeft, ChevronRight, Download, ExternalLink, ImageOff, Images, RotateCw, ZoomIn, ZoomOut
@@ -14,7 +15,7 @@ function Thumbnail({ photo }: { photo: TeamPhoto }) {
   const [failed, setFailed] = useState(false);
   const src = getDisplayImageUrl(photo.imageUrl, "gallery");
   if (!src || failed) return <span className="gallery-placeholder"><ImageOff size={22} />缩略图不可用</span>;
-  return <img src={src} loading="lazy" alt="" onError={() => setFailed(true)} />;
+  return <Image unoptimized width={640} height={640} src={src} loading="lazy" alt="" onError={() => setFailed(true)} />;
 }
 
 function PhotoFrame({ photo, onStep }: { photo: TeamPhoto; onStep: (step: number) => void }) {
@@ -71,7 +72,7 @@ function PhotoFrame({ photo, onStep }: { photo: TeamPhoto; onStep: (step: number
         ) : (
           <>
             {state === "loading" && <div className="gallery-feedback" role="status"><Spin />正在加载原图…</div>}
-            <img src={src} alt={photo.caption || "球队风采"} draggable={false}
+            <Image unoptimized fill loading="eager" src={src} alt={photo.caption || "球队风采"} draggable={false}
               onLoad={() => setState("ready")} onError={() => setState("failed")} />
           </>
         )}

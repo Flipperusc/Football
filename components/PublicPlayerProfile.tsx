@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ChevronDown, RefreshCw } from "lucide-react";
 import type { Player, PlayerStats } from "@/lib/client-types";
@@ -92,9 +93,9 @@ function PlayerJersey({ player }: { player: Player }) {
     <button type="button" className="profile-kit" aria-label={action} title={action}
       onClick={() => setBack(!back)}>
       <span className="jersey-turn" data-back={back} aria-hidden="true">
-        <img src="/team-jersey-front.webp" width="480" height="551" alt="" />
+        <Image unoptimized loading="eager" src="/team-jersey-front.webp" width={480} height={551} alt="" />
         <span className="jersey-back">
-          <img src="/team-jersey-back.webp" width="480" height="551" alt="" />
+          <Image unoptimized loading="eager" src="/team-jersey-back.webp" width={480} height={551} alt="" />
           {name && <span className="jersey-name" style={{ fontSize: Math.min(9, 48 / printWidth) + "cqi" }}>{name}</span>}
           <b style={{ fontSize: Math.min(35, 82 / number.length) + "cqi" }}>{number}</b>
         </span>

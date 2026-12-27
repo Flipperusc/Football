@@ -1,3 +1,4 @@
+import { reversedSections } from "./support/section-rows";
 import type { PrismaClient } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -16,6 +17,7 @@ describe("confirmMatchDay identity preflight", () => {
       internalGame: vi.fn()
     };
     const tx = {
+      $queryRaw: vi.fn(),
       matchDay: {
         findUnique: vi.fn().mockResolvedValue({ id: "match-1", type: "EXTERNAL", assignments: [] })
       },
@@ -63,6 +65,8 @@ describe("confirmMatchDay identity preflight", () => {
       value: "共享名"
     } satisfies Partial<PlayerIdentityConflictError>);
 
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "ReadCommitted" });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.matchDay.findUnique.mock.invocationCallOrder[0]);
     expect(formalDeletes.goalEvent).not.toHaveBeenCalled();
     expect(formalDeletes.playerMatchdayPoint).not.toHaveBeenCalled();
     expect(formalDeletes.teamMatchdayResult).not.toHaveBeenCalled();
@@ -107,13 +111,13 @@ describe("confirmMatchDay identity preflight", () => {
         update: vi.fn().mockResolvedValue({ id: "match-1" })
       },
       player: { findMany: vi.fn().mockResolvedValue([{ id: "player-1" }]) },
-      goalEvent: { deleteMany: vi.fn(), create: goalCreate },
+      goalEvent: { deleteMany: vi.fn(), createMany: goalCreate },
       playerMatchdayPoint: { deleteMany: vi.fn(), createMany: vi.fn() },
       teamMatchdayResult: { deleteMany: vi.fn(), createMany: vi.fn() },
-      award: { deleteMany: vi.fn(), create: vi.fn() },
+      award: { deleteMany: vi.fn(), createMany: vi.fn() },
       internalGame: {
         deleteMany: vi.fn(),
-        create: vi.fn(({ data }) => Promise.resolve({ id: `game-${data.sectionNo}`, sectionNo: data.sectionNo }))
+        createManyAndReturn: vi.fn(reversedSections)
       },
       playerAlias: { create: vi.fn() },
       matchParseResult: { create: vi.fn() }
@@ -162,7 +166,7 @@ describe("confirmMatchDay identity preflight", () => {
     });
 
     expect(goalCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({ scorerId: "player-1", teamColor: "WHITE" })
+      data: [expect.objectContaining({ scorerId: "player-1", teamColor: "WHITE", internalGameId: "game-1" })]
     });
   });
 
@@ -186,13 +190,13 @@ describe("confirmMatchDay identity preflight", () => {
         }),
         update: vi.fn().mockResolvedValue({ id: "match-1" })
       },
-      goalEvent: { deleteMany: vi.fn(), create: vi.fn() },
+      goalEvent: { deleteMany: vi.fn(), createMany: vi.fn() },
       playerMatchdayPoint: { deleteMany: vi.fn(), createMany: playerPointCreate },
       teamMatchdayResult: { deleteMany: vi.fn(), createMany: teamResultCreate },
-      award: { deleteMany: vi.fn(), create: vi.fn() },
+      award: { deleteMany: vi.fn(), createMany: vi.fn() },
       internalGame: {
         deleteMany: vi.fn(),
-        create: vi.fn(({ data }) => Promise.resolve({ id: `game-${data.sectionNo}`, sectionNo: data.sectionNo }))
+        createManyAndReturn: vi.fn(reversedSections)
       },
       matchParseResult: { create: vi.fn() }
     };

@@ -1,11 +1,21 @@
 import { z } from "zod";
 import { isAllowedStoredImageUrl, normalizeImageUrl } from "@/lib/image-url";
+import { invalidSeasonRange, isSeasonRangeValid } from "@/lib/season-dates";
 
 export const playerStatusSchema = z.enum(["ACTIVE", "INACTIVE"]);
 export const aliasTypeSchema = z.enum(["NICKNAME", "TYPO", "SHORT_NAME", "MANUAL"]);
 export const seasonStatusSchema = z.enum(["ACTIVE", "ENDED"]);
 export const matchTypeSchema = z.enum(["INTERNAL", "EXTERNAL"]);
 export const internalFormatSchema = z.enum(["THREE_TEAM", "FOUR_TEAM"]);
+export const parseStatusSchema = z.enum(["PENDING", "PARSED", "CONFIRMED", "FAILED"]);
+export const adminMatchQuerySchema = z.object({
+  seasonId: z.string().trim().min(1).max(128).optional(),
+  format: internalFormatSchema.or(z.literal("EXTERNAL")).optional(),
+  status: parseStatusSchema.or(z.literal("OPEN")).optional(),
+  date: z.string().date().optional(),
+  page: z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).default("1")
+}).strict();
+export const recordVersionSchema = z.string().datetime().optional();
 export const teamColorSchema = z.enum(["RED", "GREEN", "BLUE", "WHITE", "EXTERNAL"]);
 export const assignmentRoleSchema = z.enum(["PLAYER", "GOALKEEPER"]);
 export const statAdjustmentMetricSchema = z.enum([
@@ -36,7 +46,9 @@ export const playerCreateSchema = z.object({
     .optional()
 });
 
-export const playerUpdateSchema = playerCreateSchema.partial();
+export const playerUpdateSchema = playerCreateSchema.omit({ aliases: true }).partial().extend({
+  version: recordVersionSchema
+});
 
 export const playerListParseRequestSchema = z.object({
   rawText: z.string().min(1)
@@ -70,10 +82,11 @@ export const aliasCreateSchema = z.object({
 });
 
 export const playerStatAdjustmentCreateSchema = z.object({
-  seasonId: z.string().min(1),
+  seasonId: z.string().min(1).max(128),
   metric: statAdjustmentMetricSchema,
   operation: statAdjustmentOperationSchema.default("ADJUST"),
-  value: z.number().int(),
+  value: z.number().int().min(-2147483648).max(2147483647),
+  expectedValue: z.number().int().optional(),
   reason: z.string().trim().min(1).max(500)
 });
 
@@ -85,27 +98,53 @@ const storedImageUrlSchema = z
   .transform((value) => normalizeImageUrl(value))
   .refine((value) => isAllowedStoredImageUrl(value), "Invalid image URL");
 
+const photoCaption = z.string().trim().max(100).nullable();
+const photoOrder = z.number().int().min(-2147483648).max(2147483647);
 export const teamPhotoCreateSchema = z.object({
   imageUrl: storedImageUrlSchema,
-  caption: z.string().trim().max(100).optional().nullable(),
-  sortOrder: z.number().int().default(0),
+  caption: photoCaption.optional(),
+  sortOrder: photoOrder.default(0),
   isActive: z.boolean().default(true)
 });
 
-export const teamPhotoUpdateSchema = teamPhotoCreateSchema.partial();
+export const teamPhotoUpdateSchema = teamPhotoCreateSchema.partial().extend({ version: recordVersionSchema });
+export const teamPhotoBatchSchema = z.object({
+  updates: z.array(z.object({
+    id: z.string().min(1).max(128),
+    version: z.string().datetime(),
+    caption: photoCaption,
+    sortOrder: photoOrder,
+    isActive: z.boolean()
+  }).strict()).min(1).refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length)
+});
 
 export const teamSettingUpdateSchema = z.object({
   logoUrl: storedImageUrlSchema.nullable()
 });
 
-export const seasonCreateSchema = z.object({
+const seasonDate = z.union([
+  z.string().date(), z.string().datetime({ offset: true }), z.number(), z.date()
+]).pipe(z.coerce.date());
+
+const seasonFields = z.object({
   name: z.string().trim().min(1),
-  startDate: z.coerce.date(),
-  endDate: z.coerce.date(),
+  startDate: seasonDate,
+  endDate: seasonDate,
   status: seasonStatusSchema.default("ACTIVE")
 });
 
-export const seasonUpdateSchema = seasonCreateSchema.partial();
+const rangeIssue = { message: invalidSeasonRange, path: ["endDate"] };
+export const seasonCreateSchema = seasonFields.refine(isSeasonRangeValid, rangeIssue);
+export const seasonUpdateSchema = seasonFields.partial()
+  .extend({ version: recordVersionSchema })
+  .refine(isSeasonRangeValid, rangeIssue);
+
+const recordCount = z.string().regex(/^\d{1,10}$/).transform(Number);
+export const seasonDeleteCheckSchema = z.object({
+  version: z.string().datetime(),
+  matches: recordCount,
+  adjustments: recordCount
+}).strict();
 
 export const participantCorrectionsSchema = z.array(z.object({
   rawName: z.string().trim().min(1).max(100), playerId: z.string().min(1)
@@ -126,7 +165,7 @@ export const resolveTrialSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   playerId: z.string().min(1).optional(),
   matchDayId: z.string().min(1).optional(),
-  matchDayVersion: z.string().datetime().optional(),
+  matchDayVersion: recordVersionSchema,
   parsedJson: z.unknown().optional(),
   participantCorrections: participantCorrectionsSchema.default([])
 }).refine((body) => Boolean(body.name) !== Boolean(body.playerId), "请选择创建正式姓名或匹配已有球员")
@@ -154,17 +193,19 @@ export const matchDayCreateSchema = z.object({
 });
 
 export const matchDayUpdateSchema = z.object({
+  matchDayVersion: recordVersionSchema,
   seasonId: z.string().min(1).optional(),
   date: z.coerce.date().optional(),
   rawText: z.string().optional().nullable(),
-  parseStatus: z.enum(["PENDING", "PARSED", "CONFIRMED", "FAILED"]).optional(),
+  parseStatus: parseStatusSchema.optional(),
   participantCorrections: participantCorrectionsSchema.optional(),
   trialPlayers: trialPlayersInputSchema.optional(),
   assignments: z.array(teamAssignmentInputSchema).optional()
 });
 
 export const parseRequestSchema = z.object({
-  rawText: z.string().min(1),
+  matchDayVersion: recordVersionSchema,
+  rawText: z.string().refine((value) => value.trim().length > 0, "请填写赛后文本"),
   matchType: matchTypeSchema,
   internalFormat: internalFormatSchema.optional(),
   teamAssignments: z.array(teamAssignmentInputSchema).default([])
@@ -180,7 +221,7 @@ export const confirmRequestSchema = z.object({
   parsedJson: z.unknown(),
   trialPlayers: trialPlayersInputSchema.optional(),
   eventConfirmationToken: z.string().max(256).optional(),
-  matchDayVersion: z.string().datetime().optional(),
+  matchDayVersion: recordVersionSchema,
   teamAssignments: z.array(teamAssignmentInputSchema).optional(),
   manualTeamRanks: z
     .array(

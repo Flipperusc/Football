@@ -6,6 +6,7 @@ import { assertParticipantCorrections } from "./participant-corrections";
 import { assertPlayerPayloadsAvailable, translatePlayerIdentityWriteError } from "./player-identities";
 import { assertTrialPlayerScope } from "./trial-players";
 import { MatchDayChanged } from "./event-confirmation";
+import { lockMatchDay, nextMatchDayVersion } from "./matchday-version";
 
 export class TrialResolutionError extends Error {
   readonly code = "TRIAL_RESOLUTION_CONFLICT";
@@ -25,7 +26,7 @@ export async function resolveTrial(prisma: PrismaClient, input: unknown) {
         // requests before reading its result, and lock a saved match before the
         // version check so concurrent edits cannot slip into the draft write.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${body.trialId}, 1))`;
-        if (body.matchDayId) await tx.$queryRaw`SELECT "id" FROM "MatchDay" WHERE "id" = ${body.matchDayId} FOR UPDATE`;
+        if (body.matchDayId) await lockMatchDay(tx, body.matchDayId);
         const previous = await tx.trialResolution.findUnique({ where: { id: body.trialId }, include: { player: { include: { aliases: true } } } });
         const match = body.matchDayId ? await tx.matchDay.findUnique({ where: { id: body.matchDayId }, include: {
           trialPlayers: true, parseResults: { orderBy: { createdAt: "desc" }, take: 1 }
@@ -65,7 +66,7 @@ export async function resolveTrial(prisma: PrismaClient, input: unknown) {
         const currentCorrections = [...new Map([...storedCorrections, ...body.participantCorrections]
           .map((row) => [row.rawName.replace(/\s+/g, "").toLowerCase(), row])).values()];
         const corrections = participantCorrectionsSchema.parse(mergeParticipantCorrections(currentCorrections, rawNames, player.id));
-        await assertParticipantCorrections(tx, corrections, [], "INTERNAL");
+        await assertParticipantCorrections(tx, corrections);
         const trialPlayers = body.trialPlayers.filter((row) => row.id !== body.trialId);
         if (previous) {
           // Recover the committed identity without overwriting edits made after
@@ -76,13 +77,21 @@ export async function resolveTrial(prisma: PrismaClient, input: unknown) {
         }
         let resultVersion: Date | undefined;
         if (match) {
-          if (converted) await tx.matchParseResult.create({ data: {
-            matchDayId: match.id, rawText: match.rawText ?? "", parsedJson: converted.parsed,
-            modelName: "trial-identity-resolution", status: "NEEDS_REVIEW"
-          } });
-          const saved = await tx.matchDay.update({ where: { id: match.id }, data: {
-            draftTrialPlayers: trialPlayers, participantCorrections: corrections
-          } });
+          if (converted) await tx.matchParseResult.create({
+            select: { id: true },
+            data: {
+              matchDayId: match.id, rawText: match.rawText ?? "", parsedJson: converted.parsed,
+              modelName: "trial-identity-resolution", status: "NEEDS_REVIEW"
+            }
+          });
+          const saved = await tx.matchDay.update({
+            where: { id: match.id },
+            data: {
+              draftTrialPlayers: trialPlayers, participantCorrections: corrections,
+              updatedAt: nextMatchDayVersion(match.updatedAt)
+            },
+            select: { updatedAt: true }
+          });
           resultVersion = saved.updatedAt;
         }
         await tx.trialResolution.create({ data: {

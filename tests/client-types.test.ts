@@ -6,6 +6,21 @@ afterEach(() => {
 });
 
 describe("requestJson", () => {
+  it("distinguishes a failed read from an interrupted write and preserves cancellation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await expect(requestJson("/api/players")).rejects.toMatchObject({
+      code: "NETWORK_ERROR", message: expect.stringContaining("检查网络")
+    });
+    await expect(requestJson("/api/matchdays", { method: "POST" })).rejects.toMatchObject({
+      code: "NETWORK_ERROR", message: expect.stringContaining("核对")
+    });
+    const controller = new AbortController();
+    controller.abort();
+    const cancelled = new DOMException("Cancelled", "AbortError");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(cancelled));
+    await expect(requestJson("/api/players", { signal: controller.signal })).rejects.toBe(cancelled);
+  });
+
   it("returns undefined for a successful DELETE response with no content", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
 
@@ -66,7 +81,7 @@ describe("requestJson", () => {
     expect(new Headers(init.headers).has("Content-Type")).toBe(false);
   });
 
-  it("turns an nginx HTML 504 into a Chinese match-parse error", async () => {
+  it.each(["", "?view=entry"])("turns an nginx HTML 504 into a Chinese match-parse error %s", async (view) => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -77,7 +92,7 @@ describe("requestJson", () => {
       )
     );
 
-    const error = await requestJson("/api/matchdays/m1/parse", { method: "POST" }).catch(
+    const error = await requestJson("/api/matchdays/m1/parse" + view, { method: "POST" }).catch(
       (caught) => caught
     );
 

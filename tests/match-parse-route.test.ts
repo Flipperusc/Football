@@ -30,7 +30,8 @@ import { POST } from "@/app/api/matchdays/[id]/parse/route";
 function parseRequest(
   matchType: "INTERNAL" | "EXTERNAL" = "INTERNAL",
   teamAssignments: { playerId: string; teamColor: "RED" | "GREEN" | "BLUE" | "WHITE" | "EXTERNAL" }[] = [],
-  internalFormat?: "THREE_TEAM" | "FOUR_TEAM"
+  internalFormat?: "THREE_TEAM" | "FOUR_TEAM",
+  matchDayVersion?: string
 ) {
   return new Request("http://localhost/api/matchdays/m1/parse", {
     method: "POST",
@@ -39,6 +40,7 @@ function parseRequest(
       rawText: "第一节白蓝1:0",
       matchType,
       internalFormat,
+      matchDayVersion,
       teamAssignments
     })
   });
@@ -87,6 +89,36 @@ describe("match parse route consistency", () => {
     });
     expect(mocks.parseMatchWithAi).not.toHaveBeenCalled();
     expect(mocks.db.player.findMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects an outdated saved version before reading players or calling AI", async () => {
+    mocks.db.matchDay.findUnique.mockResolvedValue({
+      id: "m1", type: "INTERNAL", updatedAt: new Date("2026-12-22T08:00:01Z"), assignments: []
+    });
+    const response = await POST(parseRequest("INTERNAL", [], undefined, "2026-12-22T08:00:00.000Z"), {
+      params: Promise.resolve({ id: "m1" })
+    });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: "MATCH_DAY_CHANGED" });
+    expect(mocks.db.player.findMany).not.toHaveBeenCalled();
+    expect(mocks.parseMatchWithAi).not.toHaveBeenCalled();
+    expect(mocks.db.matchDay.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("returns the exact committed version after a failed parse so the same editor can retry", async () => {
+    const version = "2026-12-22T08:00:00.000Z";
+    mocks.db.matchDay.findUnique.mockResolvedValue({
+      id: "m1", type: "INTERNAL", updatedAt: new Date(version), assignments: []
+    });
+    mocks.parseMatchWithAi.mockRejectedValue(new DeepSeekError({
+      code: "AI_TIMEOUT", message: "解析超时", status: 504, retryable: true
+    }));
+    const response = await POST(parseRequest("INTERNAL", [], undefined, version), { params: Promise.resolve({ id: "m1" }) });
+    expect(response.status).toBe(504);
+    const saved = mocks.db.matchDay.updateMany.mock.calls[0][0];
+    expect(saved.where.updatedAt.toISOString()).toBe(version);
+    expect(saved.data.updatedAt.getTime()).toBeGreaterThan(new Date(version).getTime());
+    expect(response.headers.get("X-Match-Day-Version")).toBe(saved.data.updatedAt.toISOString());
   });
 
   it("returns 409 before calling AI when the match type differs", async () => {
@@ -172,6 +204,7 @@ describe("match parse route consistency", () => {
       data: { rawText: "第一节白蓝1:0", parseStatus: "FAILED" }
     });
     expect(mocks.db.matchParseResult.create).toHaveBeenCalledWith({
+      select: { id: true },
       data: expect.objectContaining({
         matchDayId: "m1",
         status: "FAILED",
@@ -200,6 +233,23 @@ describe("match parse route consistency", () => {
     expect(mocks.db.matchParseResult.create).not.toHaveBeenCalled();
   });
 
+  it("acknowledges the exact version without sending the stored parse back to the entry page", async () => {
+    const updatedAt = new Date("2026-10-21T00:00:00Z");
+    mocks.db.matchDay.findUnique.mockResolvedValue({ id: "m1", type: "INTERNAL", updatedAt, assignments: [] });
+    mocks.parseMatchWithAi.mockResolvedValue({ ...successfulParse(), usedFallback: true });
+    const original = parseRequest("INTERNAL", [], undefined, updatedAt.toISOString());
+    const request = new Request(original.url + "?view=entry", {
+      method: "POST", headers: original.headers, body: await original.text()
+    });
+    const response = await POST(request, { params: Promise.resolve({ id: "m1" }) });
+    expect(response.status).toBe(200);
+    const version = mocks.db.matchDay.updateMany.mock.calls[0][0].data.updatedAt;
+    expect(await response.json()).toEqual({ usedFallback: true, updatedAt: version.toISOString() });
+    const write = mocks.db.matchParseResult.create.mock.calls[0][0];
+    expect(write.select).toEqual({ id: true });
+    expect(write.data.parsedJson).toMatchObject({ matchType: "internal", games: [] });
+  });
+
   it("updates the parent before creating the successful child in one transaction", async () => {
     const operations: string[] = [];
     mocks.db.matchDay.updateMany.mockImplementation(async () => {
@@ -216,6 +266,7 @@ describe("match parse route consistency", () => {
     expect(response.status).toBe(200);
     expect(operations).toEqual(["update-parent", "create-child"]);
     await expect(response.json()).resolves.toMatchObject({
+      parsed: { matchType: "internal", games: [] },
       modelName: "deepseek-test",
       usedFallback: false
     });
