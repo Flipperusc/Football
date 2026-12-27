@@ -1,22 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "antd";
-import { Check, ChevronDown } from "lucide-react";
+import { Activity, Check, ChevronDown, Handshake, Medal, Shield, Target, TrendingUp, Trophy } from "lucide-react";
 import type { RankingScope } from "@/lib/stats/ranking-eligibility";
+import type { RankingRuleDefinition } from "@/lib/ranking-rules";
 
-type RankingOption = {
-  key: string;
-  title: string;
-  description: string;
-  icon: ReactNode;
-};
+function RankingIcon({ ruleKey }: { ruleKey: string }) {
+  const Icon = ruleKey === "internal-points" ? Medal
+    : ruleKey === "internal-goalkeepers" || ruleKey === "best-defenders" ? Shield
+    : ruleKey === "internal-goals-rate" ? Trophy
+    : ruleKey.endsWith("-rate") ? TrendingUp
+    : ruleKey.endsWith("-assists") ? Handshake
+    : ruleKey.endsWith("-appearances") ? Activity : Target;
+  return <Icon size={18} aria-hidden />;
+}
 
 const mobilePrimary = new Set(["internal-points", "internal-goals", "internal-assists"]);
 
 export function PublicRankingTabs({ scope, options, selected, onSelect }: {
   scope: RankingScope;
-  options: RankingOption[];
+  options: RankingRuleDefinition[];
   selected: string;
   onSelect: (key: string) => void;
 }) {
@@ -75,7 +79,7 @@ export function PublicRankingTabs({ scope, options, selected, onSelect }: {
               : { role: "tab", "aria-selected": item.key === selected, tabIndex: item.key === selected ? 0 : -1 })}
             onClick={() => onSelect(item.key)}
           >
-            {item.icon}<span>{shortName(item.title)}</span>
+            <RankingIcon ruleKey={item.key} /><span>{shortName(item.title)}</span>
           </button>
         ))}
         {compact && (
@@ -98,7 +102,7 @@ export function PublicRankingTabs({ scope, options, selected, onSelect }: {
               <button type="button" key={item.key} aria-pressed={item.key === selected}
                 ref={item === (currentExtra ?? extra[0]) ? currentChoice : undefined}
                 onClick={() => { onSelect(item.key); setOpen(false); }}>
-                {item.icon}{item.title}
+                <RankingIcon ruleKey={item.key} />{item.title}
                 {item.key === selected && <Check size={18} aria-hidden />}
               </button>
             ))}

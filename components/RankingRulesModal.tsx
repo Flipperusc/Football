@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Modal, Segmented } from "antd";
 import { ArrowDownAZ, Calculator, Info, ListChecks, ScrollText } from "lucide-react";
 import {
@@ -11,6 +11,15 @@ import {
   type RankingRuleScope
 } from "@/lib/ranking-rules";
 
+function showActiveRule(menu: HTMLElement | null, focus = false) {
+  const selected = menu?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+  if (!menu || !selected) return;
+  if (focus) selected.focus({ preventScroll: true });
+  if (menu.scrollWidth > menu.clientWidth) {
+    menu.scrollLeft = selected.offsetLeft - (menu.clientWidth - selected.offsetWidth) / 2;
+  }
+}
+
 export function RankingRulesModal({
   open, onClose, initialScope = defaultRankingRuleScope, initialKey = defaultRankingRuleKey
 }: {
@@ -19,24 +28,7 @@ export function RankingRulesModal({
   initialScope?: RankingRuleScope;
   initialKey?: string;
 }) {
-  const [scope, setScope] = useState<RankingRuleScope>(defaultRankingRuleScope);
-  const [activeKey, setActiveKey] = useState(defaultRankingRuleKey);
-  const group = useMemo(() => getRankingRuleGroup(scope), [scope]);
-  const activeRule = group.rules.find((rule) => rule.key === activeKey) ?? group.rules[0];
-
-  useEffect(() => {
-    if (!open) return;
-    setScope(initialScope);
-    setActiveKey(initialKey);
-  }, [open, initialScope, initialKey]);
-
-  function changeScope(value: string | number) {
-    const nextScope = value as RankingRuleScope;
-    const nextGroup = getRankingRuleGroup(nextScope);
-    setScope(nextScope);
-    setActiveKey(nextGroup.rules[0].key);
-  }
-
+  const nav = useRef<HTMLElement>(null);
   return (
     <Modal
       title={<span className="public-rules-modal-title"><ScrollText size={20} />榜单规则</span>}
@@ -46,8 +38,35 @@ export function RankingRulesModal({
       width={900}
       className="public-rules-modal"
       onCancel={onClose}
+      afterOpenChange={visible => { if (visible) showActiveRule(nav.current, true); }}
       destroyOnClose
     >
+      <RuleDetails key={initialKey} nav={nav} initialScope={initialScope} initialKey={initialKey} />
+    </Modal>
+  );
+}
+
+function RuleDetails({ nav, initialScope, initialKey }: {
+  nav: RefObject<HTMLElement | null>;
+  initialScope: RankingRuleScope;
+  initialKey: string;
+}) {
+  const [scope, setScope] = useState(initialScope);
+  const [activeKey, setActiveKey] = useState(initialKey);
+  const group = getRankingRuleGroup(scope);
+  const activeRule = group.rules.find((rule) => rule.key === activeKey) ?? group.rules[0];
+
+  useLayoutEffect(() => showActiveRule(nav.current), [activeKey, nav]);
+
+  function changeScope(value: string | number) {
+    const nextScope = value as RankingRuleScope;
+    const nextGroup = getRankingRuleGroup(nextScope);
+    setScope(nextScope);
+    setActiveKey(nextGroup.rules[0].key);
+  }
+
+  return (
+    <>
       <div className="public-rules-scope">
         <span>数据范围</span>
         <Segmented
@@ -59,7 +78,7 @@ export function RankingRulesModal({
       </div>
 
       <div className="public-rules-layout">
-        <nav className="public-rules-nav" aria-label={`${group.label}榜单规则`}>
+        <nav ref={nav} className="public-rules-nav" aria-label={`${group.label}榜单规则`}>
           {group.rules.map((rule) => (
             <button
               key={rule.key}
@@ -100,6 +119,6 @@ export function RankingRulesModal({
           </div>
         </article>
       </div>
-    </Modal>
+    </>
   );
 }

@@ -25,6 +25,63 @@ async function chooseScope(page: Page, label: string) {
   await page.locator(".club-ranking-controls").getByText(label, { exact: true }).click();
 }
 
+test("ranking links, profile positions and browser history agree on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: overview("1") }));
+  await page.goto("/?season=1&ranking=internal-goals-rate#rankings");
+  const panel = page.getByRole("tabpanel", { name: "队内场均进球" });
+  const drawer = page.getByRole("dialog");
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole("button", { name: /队内场均进球，更多榜单/ })).toBeVisible();
+  await expect(panel.locator(".public-rank-context").first()).toContainText("#2");
+  await page.getByRole("button", { name: "规则", exact: true }).click();
+  const currentRule = page.locator('.public-rules-nav [aria-current="page"]');
+  await expect(currentRule).toBeFocused();
+  await expect(currentRule).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await panel.locator(".public-ranking-row").first().click();
+  await expect(drawer).toHaveAccessibleName("队员2的球员档案");
+  await expect(drawer.locator(".profile-totals small")).toHaveText(["第 2 名", "第 2 名", /第 \d+ 名/, "第 2 名"]);
+  await page.goBack();
+  await expect(drawer).toBeHidden();
+  await expect(panel).toBeVisible();
+  await page.goForward();
+  await expect(drawer.locator("h2")).toHaveText("队员2");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await chooseScope(page, "队外赛");
+  await page.getByRole("tab", { name: "队外助攻榜" }).click();
+  await expect(page).toHaveURL(/ranking=external-assists#rankings/);
+  await page.reload();
+  await expect(page.getByRole("tabpanel", { name: "队外助攻榜" })).toBeVisible();
+  await page.goto("/?season=unknown&ranking=unknown&player=unknown");
+  await expect(page.getByRole("tabpanel", { name: "总射手榜" })).toBeVisible();
+  await expect(page).toHaveURL(/\?season=1$/);
+});
+
+test("the homepage recovers from a network failure and loads the sign-in form on demand", async ({ page }) => {
+  let offline = true;
+  await page.route("**/api/public/overview*", route =>
+    offline ? route.abort("failed") : route.fulfill({ json: overview("0") }));
+  await page.goto("/?ranking=internal-points");
+  await expect(page.locator(".public-alert")).toContainText("请检查网络");
+  await expect(page.getByLabel("查找球员", { exact: true })).toBeDisabled();
+  offline = false;
+  await page.getByRole("button", { name: "重新加载" }).click();
+  await expect(page.getByRole("tabpanel", { name: "队内积分榜" })).toBeVisible();
+  await expect(page.getByLabel("查找球员", { exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "后台", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "管理员登录" });
+  await dialog.getByRole("button", { name: "进入后台" }).click();
+  await expect(dialog).toContainText("请输入管理员账号");
+  await expect(dialog).toContainText("请输入管理员密码");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.goto("/?admin=login_required");
+  await expect(dialog.getByLabel("管理员账号")).toBeVisible();
+});
+
 test("player spotlight shows the right kit, scope and expandable match events", async ({ page }, info) => {
   const source = overview("0");
   const entry = { playerId: "0", occurredAt: "2026-12-13T00:00:00Z", matchId: "m", matchLabel: "队内赛" };
@@ -100,6 +157,81 @@ test("one shared number can have both a custom shirt name and a number-only shir
   await expect(drawer.locator(".jersey-name")).toHaveCount(0);
 });
 
+test("public search prioritizes numbers and lets teammates recover from empty filters", async ({ page }) => {
+  const source = overview("0");
+  const roster = [
+    { ...players[0], jerseyNumber: 17, position: " 门将 " },
+    { ...players[1], jerseyNumber: 7, jerseyName: "River.7" },
+    { ...players[2], jerseyNumber: 7, status: "INACTIVE" }
+  ];
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: { ...source, players: roster } }));
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/");
+  const lookup = page.getByLabel("查找球员", { exact: true });
+  await lookup.fill("７");
+  const results = page.locator(".club-lookup-item");
+  await expect(results).toHaveCount(3);
+  await expect(results.first()).toContainText("River.7");
+  await lookup.fill("＃７");
+  await expect(results).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  const search = page.getByLabel("搜索球员", { exact: true });
+  const cards = page.locator(".public-player-card");
+  await search.fill("7号");
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("队员2");
+  await search.fill("队员3");
+  await page.getByRole("button", { name: "显示停用球员" }).click();
+  await expect(cards).toContainText("停用");
+  await search.fill("不存在");
+  await page.getByRole("button", { name: "清空筛选" }).click();
+  await expect(search).toHaveValue("");
+  await expect(cards).toHaveCount(2);
+  await page.locator(".public-roster-toolbar .ant-select-selector").click();
+  await page.getByRole("option", { name: "门将" }).click();
+  await expect(cards).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test("a teammate can share just the selected ranking or player on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const data = overview("1");
+  await page.route("**/api/public/overview*", route => route.fulfill({ json: {
+    ...data, seasons: data.seasons.map(s => ({ ...s, name: "2026 " + s.name }))
+  } }));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: undefined });
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+  await page.goto("/?season=1&ranking=internal-goals-rate&source=private#latest");
+  const origin = new URL(page.url()).origin;
+  await page.getByRole("button", { name: "分享榜单" }).click();
+  await expect(page.getByLabel("榜单链接", { exact: true })).toHaveValue(origin + "/?season=1&ranking=internal-goals-rate#rankings");
+  await page.getByRole("button", { name: /完\s*成/ }).click();
+  await page.locator(".public-ranking-row").first().click();
+  const drawer = page.getByRole("dialog", { name: "队员2的球员档案" });
+  await expect(drawer.locator(".player-drawer-season")).toHaveText("2026 夏季联赛");
+  expect(await drawer.locator(".ant-drawer-header").evaluate(header => {
+    const season = header.querySelector<HTMLElement>(".player-drawer-season")!;
+    const buttons = Array.from(header.querySelectorAll("button"), button => button.getBoundingClientRect())
+      .sort((a, b) => a.left - b.left);
+    return season.clientHeight <= parseFloat(getComputedStyle(season).lineHeight) + 1 &&
+      buttons.length === 2 && buttons.every(box => box.width >= 44 && box.height >= 44) && buttons[0].right <= buttons[1].left;
+  })).toBe(true);
+  await drawer.getByRole("button", { name: "分享球员档案" }).click();
+  const link = page.getByLabel("球员档案链接", { exact: true });
+  const sharedUrl = origin + "/?season=1&ranking=internal-goals-rate&player=1#rankings";
+  await expect(link).toHaveValue(sharedUrl);
+  await page.getByRole("button", { name: /完\s*成/ }).click();
+  await expect(drawer).toBeVisible();
+  await page.goto(sharedUrl);
+  await expect(drawer.locator("h2")).toHaveText("队员2");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("tabpanel", { name: "队内场均进球" })).toBeInViewport();
+  await expect(page).toHaveURL(origin + "/?season=1&ranking=internal-goals-rate#rankings");
+});
+
 test("public ranking controls fit phone widths and expose all 15 rankings", async ({ page }, info) => {
   await page.route("**/api/public/overview*", (route) => route.fulfill({ json: overview("0") }));
   const tabs = page.locator(".public-ranking-tabs");
@@ -111,6 +243,8 @@ test("public ranking controls fit phone widths and expose all 15 rankings", asyn
     await expect(tabs).toBeVisible();
     await expect(page.getByLabel("查找球员")).toBeInViewport({ ratio: 1 });
     await expect(page.locator(".public-ranking-row").nth(2)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "分享榜单" })).toBeInViewport({ ratio: 1 });
+    expect(await page.locator(".club-ranking-controls").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     for (const group of rankingRuleGroups) {
       await chooseScope(page, group.label);
       if (group.scope === "internal") {
@@ -177,6 +311,36 @@ test("public ranking controls fit phone widths and expose all 15 rankings", asyn
   await page.screenshot({ path: info.outputPath("desktop.png") });
 });
 
+test("going back to a plain homepage restores the default season and malformed links recover", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.route("**/api/public/overview*", route => {
+    const id = new URL(route.request().url()).searchParams.get("seasonId") || "0";
+    if (id.length > 128) return route.fulfill({ status: 400, json: { message: "赛季参数无效" } });
+    const data = overview(id);
+    data.stats[0].totalGoals = id === "2" ? 32 : 14;
+    return route.fulfill({ json: data });
+  });
+  await page.goto("/");
+  const select = page.getByLabel("选择赛季", { exact: true });
+  const leader = page.locator(".public-rank-value").first();
+  await expect(select).toHaveValue("0");
+  await page.getByRole("link", { name: "球员阵容" }).click();
+  await select.selectOption("2");
+  await expect(leader).toContainText("32");
+  await expect(page).toHaveURL(/season=2#players/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(select).toHaveValue("0");
+  await expect(leader).toContainText("14");
+  await page.goForward();
+  await expect(select).toHaveValue("2");
+  await expect(leader).toContainText("32");
+  await page.goto("/?season=" + "x".repeat(200) + "&ranking=all-assists");
+  await expect(page).toHaveURL(/\?season=0&ranking=all-assists$/);
+  await expect(page.getByRole("tabpanel", { name: "总助攻榜" })).toBeVisible();
+  await expect(select).toHaveValue("0");
+});
+
 test("player drawer and out-of-order season loads preserve the selected ranking", async ({ page }) => {
   let fail = true;
   let release!: () => void;
@@ -204,12 +368,15 @@ test("player drawer and out-of-order season loads preserve the selected ranking"
   await expect(eleventh).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(originalY);
   const select = page.getByLabel("选择赛季", { exact: true });
-  const slow = page.waitForResponse(/overview.*seasonId=1/);
+  const started = page.waitForRequest(/overview.*seasonId=1/);
   await select.selectOption("1");
+  const slow = await started;
+  const cancelled = page.waitForEvent("requestfailed", request => request === slow);
   await select.selectOption("2");
   await expect(page).toHaveURL(/season=2/);
   release();
-  await slow;
+  await cancelled;
+  expect(slow.failure()?.errorText).toContain("ABORTED");
   await expect(select).toHaveValue("2");
   await select.selectOption("0");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("暂时无法切换赛季");

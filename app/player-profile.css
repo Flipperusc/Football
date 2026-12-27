@@ -1,7 +1,7 @@
 .player-drawer .ant-drawer-body { padding: 0; overscroll-behavior: contain; }
 .player-drawer .ant-drawer-header { padding: 6px 12px 6px 18px; }
 .player-drawer .ant-drawer-header-title { flex-direction: row-reverse; gap: 8px; }
-.player-drawer .ant-drawer-close { margin: 0; width: 44px; height: 44px; justify-content: center; }
+.player-drawer .ant-drawer-close { flex: none; margin: 0; width: 44px; height: 44px; justify-content: center; }
 .player-drawer-title {
   display: flex;
   gap: 9px;
@@ -11,10 +11,13 @@
 .player-drawer-title .club-mark { width: 30px; height: 30px; flex: none; }
 .player-drawer-title .club-mark img { width: 100%; height: 100%; object-fit: contain; }
 .player-drawer-title strong { white-space: nowrap; font-weight: 850; }
-.player-drawer-title > span:last-child {
+.player-drawer-title .public-share-button { flex: none; color: #40577b; margin-right: -8px; }
+.player-drawer-title .public-share-button:hover { color: var(--accent); }
+.player-drawer-season {
   margin-left: auto;
   color: #536887;
   text-align: right;
+  text-wrap: balance;
   overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 500;
@@ -141,6 +144,7 @@
   color: white;
 }
 .profile-totals div:first-child strong { color: #c2fa64; }
+.profile-totals small { display: block; margin-top: 2px; font-size: 12px; color: #aec8ee; }
 .public-player-profile section { margin: 14px var(--edge) 0; }
 .public-player-profile h3 { margin: 0; color: inherit; font-size: 17px; font-weight: 800; }
 .public-player-profile h3::before {
@@ -180,7 +184,23 @@
 .profile-activity ul { margin: 0 0 12px; padding: 8px 12px; background: #f3f7fe; border-radius: 10px; }
 .profile-activity li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; color: #42597b; font-size: 13px; }
 .profile-activity li b { max-width: 45%; flex: none; color: #102344; text-align: right; }
+.profile-activity time { white-space: nowrap; }
+.activity-report {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 44px;
+  width: fit-content;
+  margin: -10px 0 4px auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+.activity-report:hover { text-decoration: underline; text-underline-offset: 4px; }
 @media (max-width: 359px) {
+  .player-drawer .ant-drawer-header { padding-inline: 12px 6px; }
+  .player-drawer-title { gap: 6px; }
+  .player-drawer-title strong { font-size: 15px; }
   .profile-extra { font-size: 12px; }
   .profile-extra div { flex-direction: column-reverse; align-items: center; }
   .profile-activity summary { gap: 5px; font-size: 13px; }

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@prisma/client";
+import type { Player, PlayerStatAdjustment, Prisma } from "@prisma/client";
 import { buildSeasonHonors } from "@/lib/stats/season-honors";
+import { buildPlayerActivities } from "@/lib/stats/player-activity";
 import {
   calculateSeasonPlayerStats,
   rankGoalkeepers,
@@ -30,7 +31,8 @@ type AdjustmentMetric =
   | "EXTERNAL_ASSISTS"
   | "EXTERNAL_APPEARANCES";
 
-type AdjustmentOperation = "SET" | "ADJUST";
+type StatAdjustment = Pick<PlayerStatAdjustment, "playerId" | "metric" | "operation" | "value">;
+type StatPlayer = Pick<Player, "id" | "name" | "position" | "jerseyNumber" | "avatarUrl">;
 
 const metricFieldMap = {
   INTERNAL_GOALS: "internalGoals",
@@ -49,12 +51,7 @@ function safeRate(numerator: number, denominator: number) {
 
 function applyStatAdjustments(
   playerStats: PlayerSeasonStats[],
-  adjustments: {
-    playerId: string;
-    metric: AdjustmentMetric;
-    operation: AdjustmentOperation;
-    value: number;
-  }[]
+  adjustments: StatAdjustment[]
 ) {
   const rowsByPlayer = new Map(playerStats.map((row) => [row.playerId, { ...row }]));
 
@@ -123,6 +120,55 @@ async function loadSeasonData(db: Prisma.TransactionClient, seasonId: string, sc
 
   if (!season) return null;
 
+  return { season, matchDays, playerStats: assemblePlayerStats(players, matchDays, statAdjustments, scope) };
+}
+
+// The overview already has the season and public roster. Omit draft text and parsing
+// metadata, and use the same adjustments for the totals and profile activity.
+const overviewMatchSelect = {
+  id: true, seasonId: true, type: true, date: true, internalFormat: true, confirmedAt: true,
+  assignments: { select: { matchDayId: true, playerId: true, teamColor: true, pointsEligible: true } },
+  internalGames: { select: { id: true, sectionNo: true } },
+  goalEvents: { select: {
+    id: true, matchDayId: true, internalGameId: true, matchType: true, teamColor: true,
+    kind: true, scorerId: true, assistPlayerId: true, count: true
+  } },
+  playerPoints: { select: {
+    id: true, matchDayId: true, playerId: true, basePoints: true, bonusPoints: true, totalPoints: true, reason: true
+  } },
+  teamResults: { select: {
+    teamColor: true, matchPoints: true, goalsFor: true, goalsAgainst: true, goalDifference: true,
+    rank: true, needsManualReview: true
+  } },
+  awards: { select: { matchDayId: true, name: true, playerId: true, points: true } }
+} satisfies Prisma.MatchDaySelect;
+
+export async function loadPublicSeasonStats(seasonId: string, players: StatPlayer[]) {
+  const [matchDays, adjustments] = await Promise.all([
+    prisma.matchDay.findMany({
+      where: { seasonId, parseStatus: "CONFIRMED" },
+      select: overviewMatchSelect,
+      orderBy: { date: "asc" }
+    }),
+    prisma.playerStatAdjustment.findMany({
+      where: { seasonId },
+      select: { id: true, playerId: true, metric: true, operation: true, value: true, createdAt: true },
+      orderBy: { createdAt: "asc" }
+    })
+  ]);
+  return {
+    matchDays,
+    playerStats: assemblePlayerStats(players, matchDays, adjustments, "all"),
+    activities: buildPlayerActivities(matchDays, adjustments)
+  };
+}
+
+function assemblePlayerStats(
+  players: StatPlayer[],
+  matchDays: Prisma.MatchDayGetPayload<{ select: typeof overviewMatchSelect }>[],
+  statAdjustments: StatAdjustment[],
+  scope: "all" | "honors"
+) {
   const typedPlayers: PlayerInput[] = players.map((player) => ({
     id: player.id,
     name: player.name,
@@ -190,7 +236,7 @@ async function loadSeasonData(db: Prisma.TransactionClient, seasonId: string, sc
     })
   );
 
-  const playerStats = applyStatAdjustments(
+  return applyStatAdjustments(
     calculateSeasonPlayerStats({
       players: typedPlayers,
       matchDays: typedMatchDays,
@@ -205,8 +251,6 @@ async function loadSeasonData(db: Prisma.TransactionClient, seasonId: string, sc
     avatarUrl: profileByPlayerId.get(row.playerId)?.avatarUrl ?? null,
     jerseyNumber: profileByPlayerId.get(row.playerId)?.jerseyNumber ?? null
   }));
-
-  return { season, matchDays, playerStats };
 }
 
 export async function loadSeasonHonors(requestedId?: string) {

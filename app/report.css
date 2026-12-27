@@ -16,11 +16,33 @@
   gap: 10px;
 }
 .report-bar > div { height: 72px; }
-.report-bar .row-link { min-height: 44px; font-weight: 600; color: #345074; }
+.report-bar .row-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  min-height: 44px;
+  font-weight: 600;
+  color: #345074;
+}
 .report-controls { margin: 26px 0 20px; }
 .report-controls h1 { margin: 0; font-size: 26px; color: var(--navy); font-weight: 800; }
 .report-actions .ant-btn { height: 38px; }
 .report-empty { padding: 80px 0; text-align: center; }
+.report-copy { display: block; margin-bottom: 16px; color: var(--muted); }
+.report-copy input {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 12px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+  color: var(--navy);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.report-copy input:focus-visible { outline: 2px solid var(--accent); }
 .report-offscreen { position: fixed; top: 0; left: -10000px; pointer-events: none; }
 /* The export is a fixed 540 × 720 layout rendered at 2x, independent of the reading view. */
 .match-poster {
@@ -211,6 +233,7 @@
 .report-standings > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; text-align: center; }
 .report-standings > div > div + div { border-left: 1px solid var(--line); }
 .report-standings strong { display: block; font-size: 26px; line-height: 1.15; font-weight: 800; }
+.report-standings small { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; }
 .report-standings .team-kit { font-size: 15px; gap: 4px; }
 .section-report { margin-top: 16px; background: white; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .section-report h3 { margin: 0; padding-top: 10px; background: #071f4d; color: #c8ddff; text-align: center; font-size: 13px; }

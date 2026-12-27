@@ -101,9 +101,24 @@ function PhotoFrame({ photo, onStep }: { photo: TeamPhoto; onStep: (step: number
 export function TeamGallery({ photos }: { photos: TeamPhoto[] }) {
   const [showAll, setShowAll] = useState(false);
   const [photoId, setPhotoId] = useState<string>();
+  const albumGrid = useRef<HTMLDivElement>(null);
+  const albumPosition = useRef<number | undefined>(undefined);
   const index = photos.findIndex((photo) => photo.id === photoId);
   const current = photos[index];
   const remaining = photos.length - previewLimit;
+
+  function viewPhoto(id: string, preview: boolean) {
+    albumPosition.current = preview ? undefined : albumGrid.current?.scrollTop;
+    setPhotoId(id);
+  }
+
+  function restoreAlbumPosition() {
+    // Restore the position after the viewer releases focus back to the original thumbnail.
+    if (albumGrid.current && albumPosition.current !== undefined) {
+      albumGrid.current.scrollTop = albumPosition.current;
+    }
+    albumPosition.current = undefined;
+  }
 
   const step = useCallback((delta: number) => {
     setPhotoId((id) => {
@@ -132,7 +147,7 @@ export function TeamGallery({ photos }: { photos: TeamPhoto[] }) {
   function tile(photo: TeamPhoto, i: number, preview: boolean) {
     return (
       <div key={photo.id} className={"public-gallery-item" + (preview && !i ? " public-gallery-featured" : "")}>
-        <button type="button" className="gallery-thumbnail" onClick={() => setPhotoId(photo.id)}
+        <button type="button" className="gallery-thumbnail" onClick={() => viewPhoto(photo.id, preview)}
           aria-label={"查看第 " + (i + 1) + " 张" + (photo.caption ? "，" + photo.caption : "")}>
           <Thumbnail key={photo.imageUrl} photo={photo} />
           {photo.caption && <><span className="public-gallery-shade" /><strong>{photo.caption}</strong></>}
@@ -156,16 +171,18 @@ export function TeamGallery({ photos }: { photos: TeamPhoto[] }) {
         )}
       </div>
       {photos.length ? (
-        <div className="public-gallery-grid">{photos.slice(0, previewLimit).map((photo, i) => tile(photo, i, true))}</div>
+        <div className="public-gallery-grid" data-count={Math.min(photos.length, previewLimit)}>
+          {photos.slice(0, previewLimit).map((photo, i) => tile(photo, i, true))}
+        </div>
       ) : (
         <div className="public-gallery-empty"><Images size={34} /><strong>球队精彩瞬间正在整理</strong><span>比赛、训练和聚会照片会展示在这里</span></div>
       )}
       <Modal title={"全部照片 · " + photos.length + " 张"} centered width={960} className="gallery-album"
         open={showAll} onCancel={() => setShowAll(false)} keyboard={false} footer={null} destroyOnClose>
-        <div className="gallery-album-grid">{photos.map((photo, i) => tile(photo, i, false))}</div>
+        {showAll && <div ref={albumGrid} className="gallery-album-grid">{photos.map((photo, i) => tile(photo, i, false))}</div>}
       </Modal>
       <Modal rootClassName="gallery-viewer" width="100%" open={!!current} keyboard={false} footer={null} destroyOnClose
-        onCancel={() => setPhotoId(undefined)}
+        onCancel={() => setPhotoId(undefined)} afterClose={restoreAlbumPosition}
         title={<span aria-live="polite">球队风采　{index + 1} / {photos.length}</span>}>
         {current && (
           <>

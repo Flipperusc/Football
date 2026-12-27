@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, ChevronDown, RefreshCw } from "lucide-react";
 import type { Player, PlayerStats } from "@/lib/client-types";
 import { activityDetail, groupPlayerActivities, type PlayerActivity } from "@/lib/stats/player-activity";
 import { PublicPlayerAvatar } from "./PublicPlayerAvatar";
 
-function Metric({ name, value }: { name: string; value?: number | string }) {
-  return <div><strong>{value ?? 0}</strong><span>{name}</span></div>;
+function Metric({ name, value, rank }: { name: string; value?: number | string; rank?: string }) {
+  return <div><strong>{value ?? 0}</strong><span>{name}</span>{rank && <small>{rank}</small>}</div>;
 }
 
 function SeasonPerformance({ stats }: { stats?: PlayerStats }) {
@@ -44,14 +45,18 @@ function SeasonPerformance({ stats }: { stats?: PlayerStats }) {
   );
 }
 
-function RecentActivities({ activities }: { activities: PlayerActivity[] }) {
+function RecentActivities({ activities, reportLinks }: {
+  activities: PlayerActivity[];
+  reportLinks: ReadonlyMap<string, string>;
+}) {
   const groups = groupPlayerActivities(activities).slice(0, 12);
   return (
     <section className="profile-activity">
       <h3>最近动态</h3>
       {!groups.length && <p>本赛季暂无数据变动</p>}
-      {groups.map(({ id, label, date, summary, events }) => (
-        <details key={id}>
+      {groups.map(({ id, label, date, summary, events }) => {
+        const href = events[0].matchId && reportLinks.get(events[0].matchId);
+        return <details key={id}>
           <summary>
             <time dateTime={date}>{date.slice(5, 10).replace("-", ".")}</time>
             <b>{label}</b>
@@ -66,8 +71,11 @@ function RecentActivities({ activities }: { activities: PlayerActivity[] }) {
               </li>
             ))}
           </ul>
-        </details>
-      ))}
+          {href && <Link className="activity-report" href={href} prefetch={false}>
+            查看本场战报 <ArrowRight size={16} aria-hidden />
+          </Link>}
+        </details>;
+      })}
     </section>
   );
 }
@@ -96,8 +104,10 @@ function PlayerJersey({ player }: { player: Player }) {
   );
 }
 
-export function PublicPlayerProfile({ player, stats, activities }: {
+export function PublicPlayerProfile({ player, stats, activities, rankLabels, reportLinks }: {
   player: Player;
+  rankLabels: string[];
+  reportLinks: ReadonlyMap<string, string>;
   stats?: PlayerStats;
   activities: PlayerActivity[];
 }) {
@@ -116,14 +126,14 @@ export function PublicPlayerProfile({ player, stats, activities }: {
         </div>
         <PlayerJersey player={player} />
       </div>
-      <div className="profile-totals">
-        <Metric name="总进球" value={stats?.totalGoals} />
-        <Metric name="总助攻" value={stats?.totalAssists} />
-        <Metric name="总出勤" value={stats?.totalAppearances} />
-        <Metric name="场均进球" value={(stats?.goalsPerAppearance ?? 0).toFixed(2)} />
+      <div className="profile-totals" role="group" aria-label="赛季总数据与排名">
+        <Metric name="总进球" value={stats?.totalGoals} rank={rankLabels[0]} />
+        <Metric name="总助攻" value={stats?.totalAssists} rank={rankLabels[1]} />
+        <Metric name="总出勤" value={stats?.totalAppearances} rank={rankLabels[2]} />
+        <Metric name="场均进球" value={(stats?.goalsPerAppearance ?? 0).toFixed(2)} rank={rankLabels[3]} />
       </div>
       <SeasonPerformance stats={stats} />
-      <RecentActivities activities={activities} />
+      <RecentActivities activities={activities} reportLinks={reportLinks} />
     </article>
   );
 }

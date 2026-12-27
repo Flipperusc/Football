@@ -1,10 +1,8 @@
 import "antd/dist/reset.css";
 import "./globals.css";
-import "./admin.css";
-import "./report.css";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { AppShell } from "@/components/AppShell";
+import { RouteShell } from "./RouteShell";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
@@ -37,9 +35,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="zh-CN">
       <body>
         <Providers>
-          <AppShell aiConfigured={Boolean(process.env.DEEPSEEK_API_KEY?.trim())}>
+          <RouteShell aiConfigured={Boolean(process.env.DEEPSEEK_API_KEY?.trim())}>
             {children}
-          </AppShell>
+          </RouteShell>
         </Providers>
       </body>
     </html>

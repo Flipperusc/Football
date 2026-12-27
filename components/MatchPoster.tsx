@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Modal, Segmented, Spin } from "antd";
 import { Download, Handshake, ImageDown, Shield, Shirt, Target, ZoomIn, ZoomOut } from "lucide-react";
-import { toPng } from "html-to-image";
 import { getDisplayImageUrl } from "@/lib/image-url";
 import { internalTeamLabels, type InternalTeamColor } from "@/lib/internal-match";
 import type { MatchPosterSummary } from "@/lib/stats/match-poster";
@@ -127,6 +126,7 @@ function PosterPreview({ report, poster, classic }: { report: Report; poster: Po
         }
       }
       if (cancelled) return;
+      const { toPng } = await import("html-to-image");
       const image = await toPng(card, {
         width: 540, height: card.scrollHeight, pixelRatio: 2, skipFonts: true,
         backgroundColor: "#ffffff", filter: (node) => !node.hidden

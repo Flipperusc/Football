@@ -31,19 +31,28 @@ function eventLeaders(events: Event[], role: "scorer" | "assistPlayer"): PosterH
   };
 }
 
+export function hasConfirmedTeamRanks(match: {
+  internalFormat: InternalFormat;
+  teamResults: Result[];
+}) {
+  const teams = getInternalTeams(match.internalFormat);
+  const results = new Map(match.teamResults.map((result) => [result.teamColor, result]));
+  // A tied table may have been resolved manually. Never derive a champion from points.
+  const ranks = new Set(match.teamResults.map((row) => row.rank));
+  return match.teamResults.length === teams.length && teams.every((team, index) =>
+    results.get(team)?.needsManualReview === false && ranks.has(index + 1)
+  );
+}
+
 export function buildMatchPosterSummary(match: {
   internalFormat: InternalFormat;
   teamResults: Result[];
   goalEvents: Event[];
   awards: Award[];
 }) {
+  const ranked = hasConfirmedTeamRanks(match);
   const teams = getInternalTeams(match.internalFormat);
   const results = new Map(match.teamResults.map((result) => [result.teamColor, result]));
-  // A tied table may have been resolved manually. Never derive a champion from points.
-  const ranks = new Set(match.teamResults.map((row) => row.rank));
-  const ranked = match.teamResults.length === teams.length && teams.every((team, index) =>
-    results.get(team)?.needsManualReview === false && ranks.has(index + 1)
-  );
   const standings = teams.map((teamColor) => {
     const result = results.get(teamColor);
     return { teamColor, rank: ranked ? result?.rank ?? null : null, matchPoints: result?.matchPoints ?? null };
