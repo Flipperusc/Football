@@ -191,6 +191,7 @@ export const matchDayCreateSchema = z.object({
 });
 
 export const matchDayUpdateSchema = z.object({
+  matchDayVersion: recordVersionSchema,
   seasonId: z.string().min(1).optional(),
   date: z.coerce.date().optional(),
   rawText: z.string().optional().nullable(),
@@ -201,7 +202,8 @@ export const matchDayUpdateSchema = z.object({
 });
 
 export const parseRequestSchema = z.object({
-  rawText: z.string().min(1),
+  matchDayVersion: recordVersionSchema,
+  rawText: z.string().refine((value) => value.trim().length > 0, "请填写赛后文本"),
   matchType: matchTypeSchema,
   internalFormat: internalFormatSchema.optional(),
   teamAssignments: z.array(teamAssignmentInputSchema).default([])

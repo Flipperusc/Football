@@ -132,10 +132,19 @@ describe("match scoped roster corrections", () => {
     expect(value.games[0].events[0].scorer).toMatchObject({ playerId: "p", trialPlayerId: null, confidence: 1 });
   });
   it("accepts real unassigned formal players and rejects another person's exact name", async () => {
-    const tx = { player: { findMany: vi.fn(async () => [{ id: "p", name: "正式", aliases: [] }, { id: "other", name: "别人", aliases: [] }]) } };
-    await expect(assertParticipantCorrections(tx as never, [{ rawName: "试训名", playerId: "p" }], [], "INTERNAL")).resolves.toBeUndefined();
-    await expect(assertParticipantCorrections(tx as never, [{ rawName: "别人", playerId: "p" }], assignments, "INTERNAL")).rejects.toThrow("其他正式球员");
-    await expect(assertParticipantCorrections(tx as never, [{ rawName: "试训名", playerId: "p" }], assignments, "INTERNAL")).resolves.toBeUndefined();
+    const tx = { player: { findMany: vi.fn(async () => [
+      { id: "p", name: "正式", aliases: [{ alias: "共用" }] },
+      { id: "other", name: "别人", aliases: [{ alias: "共用" }, { alias: "AB" }] }
+    ]) } };
+    const check = (rawName: string, playerId = "p") =>
+      assertParticipantCorrections(tx as never, [{ rawName, playerId }]);
+    await expect(check("试训名")).resolves.toBeUndefined();
+    await expect(check("别人")).rejects.toThrow("其他正式球员");
+    await expect(check(" 正 式 ")).resolves.toBeUndefined();
+    await expect(check("共用")).rejects.toThrow("其他正式球员");
+    await expect(check("共用", "other")).rejects.toThrow("其他正式球员");
+    await expect(check("a b")).rejects.toThrow("其他正式球员");
+    await expect(check("试训名", "missing")).rejects.toThrow("正式球员不存在");
   });
 });
 

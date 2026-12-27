@@ -7,7 +7,8 @@ import { DeepSeekError, getDeepSeekModel } from "@/lib/ai/deepseek-client";
 import { parseMatchWithAi } from "@/lib/ai/deepseek";
 import { prisma } from "@/lib/prisma";
 import { apiErrorResponse } from "@/lib/server/api-error";
-import { parseRequestSchema, teamAssignmentInputSchema, trialPlayersInputSchema, participantCorrectionsSchema } from "@/lib/validations";
+import { parseRequestSchema, participantCorrectionsSchema } from "@/lib/validations";
+import { nextMatchDayVersion, readMatchDraft } from "@/lib/server/matchday-entry";
 import { normalizeInternalFormat } from "@/lib/internal-match";
 
 type MatchType = "INTERNAL" | "EXTERNAL";
@@ -61,11 +62,12 @@ async function recordFailedParse({
   confirmed?: boolean;
 }) {
   return prisma.$transaction(async (tx) => {
+    const version = updatedAt && nextMatchDayVersion(updatedAt);
     const updated = await tx.matchDay.updateMany({
       where: { id: matchDayId, type: matchType, updatedAt },
-      data: { rawText, parseStatus: confirmed ? "CONFIRMED" : "FAILED" }
+      data: { rawText, parseStatus: confirmed ? "CONFIRMED" : "FAILED", updatedAt: version }
     });
-    if (updated.count === 0) return false;
+    if (updated.count === 0) return null;
 
     await tx.matchParseResult.create({
       data: {
@@ -77,7 +79,7 @@ async function recordFailedParse({
         errorMessage: safeFailureMessage(error)
       }
     });
-    return true;
+    return version;
   });
 }
 
@@ -104,7 +106,10 @@ export async function POST(request: Request, { params: routeParams }: { params: 
         draftAssignments: true,
         draftTrialPlayers: true,
         trialPlayers: true,
-        parseResults: { where: { modelName: "manual-confirmation" }, orderBy: { createdAt: "desc" }, take: 1 },
+        parseResults: {
+          where: { modelName: "manual-confirmation" }, orderBy: { createdAt: "desc" },
+          take: 1, select: { parsedJson: true }
+        },
         assignments: {
           select: { playerId: true, teamColor: true, role: true, isCaptain: true, pointsEligible: true }
         }
@@ -116,6 +121,9 @@ export async function POST(request: Request, { params: routeParams }: { params: 
 
   if (!matchDay) {
     return matchStateResponse("比赛记录不存在或已被删除。", "MATCH_DAY_NOT_FOUND", 404);
+  }
+  if (body.matchDayVersion && matchDay.updatedAt.getTime() !== Date.parse(body.matchDayVersion)) {
+    return matchStateResponse("比赛已更新，请核对最新内容后再解析。", "MATCH_DAY_CHANGED", 409);
   }
   if (matchDay.type !== body.matchType) {
     return matchStateResponse(
@@ -133,21 +141,24 @@ export async function POST(request: Request, { params: routeParams }: { params: 
     );
   }
 
-  const effectiveTrials = Array.isArray(matchDay.draftTrialPlayers) ? trialPlayersInputSchema.parse(matchDay.draftTrialPlayers) : matchDay.trialPlayers ?? [];
-  const effectiveAssignments = Array.isArray(matchDay.draftAssignments) ? teamAssignmentInputSchema.array().parse(matchDay.draftAssignments) : matchDay.assignments;
+  const draft = readMatchDraft(matchDay);
+  const effectiveTrials = draft.trialPlayers ?? matchDay.trialPlayers ?? [];
+  const effectiveAssignments = draft.assignments ?? matchDay.assignments;
   const corrections = Array.isArray(matchDay.participantCorrections) ? participantCorrectionsSchema.parse(matchDay.participantCorrections) : [];
   let parsed;
   try {
     const players = await prisma.player.findMany({
-      include: { aliases: true },
+      select: { id: true, name: true, aliases: { select: { alias: true, aliasType: true } } },
       orderBy: { name: "asc" }
     });
 
-    const recognition = confirmedParticipantRecognition(matchDay.parseResults?.[0]?.parsedJson,
-      players.map((player) => ({ id: player.id, name: player.name,
-        aliases: [...player.aliases.map((alias) => ({ alias: alias.alias, aliasType: alias.aliasType })),
-          ...corrections.filter((row) => row.playerId === player.id).map((row) => ({ alias: row.rawName, aliasType: "MANUAL" }))]
-      })), effectiveTrials, corrections);
+    const aliases = new Map(players.map((player) => [player.id, player.aliases]));
+    for (const row of corrections) {
+      aliases.get(row.playerId)?.push({ alias: row.rawName, aliasType: "MANUAL" });
+    }
+    const recognition = confirmedParticipantRecognition(
+      matchDay.parseResults?.[0]?.parsedJson, players, effectiveTrials, corrections
+    );
     parsed = await parseMatchWithAi({
       rawText: body.rawText,
       matchType: body.matchType,
@@ -157,9 +168,9 @@ export async function POST(request: Request, { params: routeParams }: { params: 
       teamAssignments: effectiveAssignments
     });
   } catch (error) {
-    let parentStillExists = true;
+    let savedVersion: Date | null | undefined;
     try {
-      parentStillExists = await recordFailedParse({
+      savedVersion = await recordFailedParse({
         matchDayId: params.id,
         matchType: body.matchType,
         rawText: body.rawText,
@@ -174,15 +185,19 @@ export async function POST(request: Request, { params: routeParams }: { params: 
       });
     }
 
-    if (!parentStillExists) {
+    if (savedVersion === null) {
       return matchStateResponse(
-        "比赛在解析过程中已被删除，解析结果未保存。",
+        "比赛在解析过程中已被更改或删除，解析结果未保存。",
         "MATCH_DAY_DELETED_DURING_PARSE",
         409
       );
     }
-    if (error instanceof DeepSeekError) return aiParseErrorResponse(error);
-    return apiErrorResponse(error, "解析比赛失败");
+    const response = error instanceof DeepSeekError
+      ? aiParseErrorResponse(error) : apiErrorResponse(error, "解析比赛失败");
+    // A failed attempt also updates the match. Return this transaction's
+    // version so a retry can never overwrite another editor's later update.
+    if (savedVersion) response.headers.set("X-Match-Day-Version", savedVersion.toISOString());
+    return response;
   }
 
   parsed.parsed = applyParticipantCorrections(preserveConfirmedParticipants(parsed.parsed, matchDay.parseResults?.[0]?.parsedJson, effectiveTrials), corrections);
@@ -194,13 +209,14 @@ export async function POST(request: Request, { params: routeParams }: { params: 
         where: { id: params.id, type: body.matchType, updatedAt: matchDay.updatedAt },
         data: {
           rawText: body.rawText,
+          updatedAt: matchDay.updatedAt && nextMatchDayVersion(matchDay.updatedAt),
           parseStatus: matchDay.confirmedAt ? "CONFIRMED" : "PARSED",
           ...(automaticTrials.length > effectiveTrials.length ? { draftTrialPlayers: automaticTrials } : {})
         }
       });
       if (updated.count === 0) {
         throw new MatchParseConflictError(
-          "比赛在解析过程中已被删除，解析结果未保存。",
+          "比赛在解析过程中已被更改或删除，解析结果未保存。",
           "MATCH_DAY_DELETED_DURING_PARSE"
         );
       }

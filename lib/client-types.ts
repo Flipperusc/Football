@@ -111,12 +111,14 @@ export type AiAvailabilityEventDetail = {
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly matchDayVersion?: string;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, matchDayVersion?: string) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
     this.code = code;
+    this.matchDayVersion = matchDayVersion;
   }
 }
 
@@ -175,7 +177,8 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
     throw new ApiRequestError(
       message ?? defaultHttpErrorMessage(response.status, url),
       response.status,
-      code
+      code,
+      response.headers?.get("X-Match-Day-Version") ?? undefined
     );
   }
   if (response.status === 204) return undefined as T;

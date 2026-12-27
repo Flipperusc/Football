@@ -384,6 +384,8 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
 .squad .ant-select-multiple .ant-select-selector { min-height: 56px; }
 .entry-text .ant-form-item .ant-form-item-label label { font-size: 18px; color: var(--navy); font-weight: 700; }
 .entry-text .toolbar { justify-content: flex-end; }
+.entry-form .ant-form-item-extra { color: #506584; }
+.entry-form .ant-alert .row-link { text-decoration: underline; text-underline-offset: 3px; }
 .entry-form :is(.ant-select, .ant-input) { scroll-margin-top: 36px; }
 .new-trial .ant-space-item:first-child { width: 180px; }
 .entry-form .ant-form-item-explain-error { margin-top: 4px; }

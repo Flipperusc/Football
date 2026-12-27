@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useAdminQuery } from "@/components/useAdminQuery";
 import { useParams, useRouter } from "next/navigation";
 import {
   Alert,
@@ -12,6 +13,7 @@ import {
   Modal,
   Select,
   Space,
+  Spin,
   Tag,
   Typography
 } from "antd";
@@ -200,21 +202,45 @@ function emptyEvent(team?: AiTeamColor): ParsedEvent {
 }
 
 export default function ConfirmMatchDayPage() {
+  const { id } = useParams<{ id: string }>();
+  const [revision, setRevision] = useState(0);
+  const match = useAdminQuery<MatchDay>(`/api/matchdays/${encodeURIComponent(id)}?view=confirm`, revision);
+  const directory = useAdminQuery<Player[]>("/api/players?view=roster", revision);
+  if (match.error || directory.error) {
+    return <Alert type="error" showIcon message="加载失败" description={match.error || directory.error}
+      action={<Button onClick={() => setRevision((n) => n + 1)}>重试</Button>} />;
+  }
+  if (match.loading || directory.loading || !match.data || !directory.data) return <Spin className="detail-loading" />;
+  const latest = match.data.parseResults?.[0]?.parsedJson as ParsedMatch | undefined;
+  if (!latest?.matchType) {
+    const entry = match.data.type === "INTERNAL"
+      ? getInternalEntryPath(normalizeInternalFormat(match.data.internalFormat)) : "/matchdays/external";
+    return <Alert type="info" showIcon message="当前比赛还没有可确认的解析结果"
+      description="请返回录入页补充赛后文本并完成解析。"
+      action={<Button href={`${entry}?edit=${encodeURIComponent(id)}`}>返回录入</Button>} />;
+  }
+  return <MatchReview key={id} day={match.data} directory={directory.data} result={latest} />;
+}
+
+function MatchReview({ day, directory, result }: { day: MatchDay; directory: Player[]; result: ParsedMatch }) {
   const { message, modal } = App.useApp();
   const router = useRouter();
-  const params = useParams<{ id: string }>();
-  const [matchDay, setMatchDay] = useState<MatchDay | null>(null);
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [parsed, setParsed] = useState<ParsedMatch | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [initial] = useState(() => {
+    const restored = restoreEventTeams(result, day);
+    const trials = assignAutomaticTrials(restored, day.trialPlayers ?? [], () => crypto.randomUUID());
+    return {
+      match: { ...day, trialPlayers: trials.map((trial) => ({ ...trial, matchDayId: day.id })) },
+      parsed: restored
+    };
+  });
+  const [matchDay, setMatchDay] = useState<MatchDay>(initial.match);
+  const [players, setPlayers] = useState(directory);
+  const [parsed, setParsed] = useState(initial.parsed);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const [pendingEventConfirmation, setPendingEventConfirmation] = useState<{ confirmationToken?: string } | null>(null);
   const [eventConfirmationToken, setEventConfirmationToken] = useState<string>();
-  const [sourceOpen, setSourceOpen] = useState(false);
-  useEffect(() => {
-    setSourceOpen(window.matchMedia("(min-width: 960px)").matches);
-  }, []);
+  const [sourceOpen, setSourceOpen] = useState(() => window.matchMedia("(min-width: 960px)").matches);
   const [confirmationError, setConfirmationError] = useState<string>();
   const [pendingTeamResults, setPendingTeamResults] = useState<TeamRankingPreview[]>([]);
   const [manualTeamRanks, setManualTeamRanks] = useState<Record<InternalTeamColor, number>>({
@@ -223,7 +249,6 @@ export default function ConfirmMatchDayPage() {
     BLUE: 3,
     WHITE: 4
   });
-  const [loadError, setLoadError] = useState<string>();
   const [aliasDrafts, setAliasDrafts] = useState<AliasDraft[]>([]);
   const [aliasDraft, setAliasDraft] = useState<AliasDraft>({
     playerId: "",
@@ -246,31 +271,6 @@ export default function ConfirmMatchDayPage() {
     const trial = matchDay?.trialPlayers?.find((item) => item.id === value.slice(6));
     return { playerId: null, trialPlayerId: trial?.id ?? null, rawName: rawName || trial?.name || "", matchedName: trial?.name, confidence: 1, candidates: [] };
   }
-
-  async function load() {
-    setLoading(true);
-    try {
-      setLoadError(undefined);
-      const [matchRow, playerRows] = await Promise.all([
-        requestJson<MatchDay>(`/api/matchdays/${params.id}`),
-        requestJson<Player[]>("/api/players")
-      ]);
-      setPlayers(playerRows);
-      const parsedResult = (matchRow.parseResults?.[0]?.parsedJson ?? null) as ParsedMatch | null;
-      const restored = parsedResult ? restoreEventTeams(parsedResult, matchRow) : null;
-      const trials = restored ? assignAutomaticTrials(restored, matchRow.trialPlayers ?? [], () => crypto.randomUUID()) : matchRow.trialPlayers ?? [];
-      setMatchDay({ ...matchRow, trialPlayers: trials.map((trial) => ({ ...trial, matchDayId: matchRow.id })) });
-      setParsed(restored);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "加载解析结果失败");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-  }, [params.id]);
 
   const eventRows = useMemo<EventRow[]>(() => {
     if (!parsed) return [];
@@ -519,7 +519,7 @@ export default function ConfirmMatchDayPage() {
   function returnToEdit() {
     if (!matchDay) return;
     const entryPath = matchDay.type === "INTERNAL" ? getInternalEntryPath(internalFormat) : "/matchdays/external";
-    router.push(`${entryPath}?edit=${params.id}`);
+    router.push(`${entryPath}?edit=${day.id}`);
   }
 
   async function confirm(ranks?: ManualTeamRank[], confirmationToken?: string, approveExceptions = false) {
@@ -540,7 +540,7 @@ export default function ConfirmMatchDayPage() {
       let token = confirmationToken;
       // A dialog edit needs a new proof for exactly the content the operator just approved.
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const response = await fetch(`/api/matchdays/${params.id}/confirm`, {
+        const response = await fetch(`/api/matchdays/${day.id}/confirm`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ parsedJson: parsed, matchDayVersion: matchDay?.updatedAt,
             eventConfirmationToken: token, saveAliases: aliasDrafts, manualTeamRanks: ranks,
@@ -573,7 +573,7 @@ export default function ConfirmMatchDayPage() {
         setPendingEventConfirmation(null);
         setEventConfirmationToken(undefined);
         message.success(matchDay?.parseStatus === "CONFIRMED" ? "修改已保存并重新入库" : "已确认入库");
-        router.push(`/matchdays/${params.id}/share`);
+        router.push(`/matchdays/${day.id}/share`);
         return;
       }
     } catch (submitError) {
@@ -848,10 +848,10 @@ export default function ConfirmMatchDayPage() {
             )}
           </div>
           <Space wrap>
-            <Button icon={<ArrowLeft size={16} />} onClick={returnToEdit} disabled={!matchDay}>
+            <Button icon={<ArrowLeft size={16} />} onClick={returnToEdit} disabled={saving}>
               返回修改
             </Button>
-            <Button type="primary" icon={<Save size={16} />} onClick={() => void confirm()} loading={saving} disabled={loading || !parsed}>
+            <Button type="primary" icon={<Save size={16} />} onClick={() => void confirm()} loading={saving} disabled={saving}>
               {isEditingConfirmed ? "保存修改并重新入库" : "确认入库"}
             </Button>
           </Space>
@@ -863,8 +863,6 @@ export default function ConfirmMatchDayPage() {
           </details>
         )}
       </div>
-
-      {loadError ? <Alert type="error" showIcon message="加载失败" description={loadError} style={{ marginBottom: 16 }} /> : null}
 
       {confirmationError && !pendingEventConfirmation ? <Alert type="error" showIcon message={confirmationError} style={{ marginBottom: 16 }} /> : null}
 
@@ -960,7 +958,6 @@ export default function ConfirmMatchDayPage() {
           <RecordTable className="game-table"
             size="middle"
             rowKey="sectionNo"
-            loading={loading}
             columns={gameColumns}
             dataSource={parsed.games ?? []}
             pagination={false}
@@ -975,7 +972,7 @@ export default function ConfirmMatchDayPage() {
           <Typography.Title level={4} style={{ margin: 0 }}>
             普通进球
           </Typography.Title>
-          <Button icon={<Plus size={16} />} onClick={() => addEvent()} disabled={loading || !parsed || saving}>
+          <Button icon={<Plus size={16} />} onClick={() => addEvent()} disabled={saving}>
             新增进球
           </Button>
         </div>
@@ -988,7 +985,7 @@ export default function ConfirmMatchDayPage() {
             style={{ marginBottom: 16 }}
           />
         ) : null}
-        <RecordTable rowKey="key" className="event-table" size="middle" loading={loading} columns={columnsForEvents(false)}
+        <RecordTable rowKey="key" className="event-table" size="middle" columns={columnsForEvents(false)}
           dataSource={eventRows.filter((row) => row.type === "goal")} pagination={false}
           rowClassName={(row) => row.needsReview ? "review-row" : ""}
           scroll={{ x: parsed?.matchType === "internal" ? 1030 : 820 }} />
@@ -997,7 +994,7 @@ export default function ConfirmMatchDayPage() {
       {parsed?.matchType === "internal" ? <section className="section-panel" aria-label="乌龙球">
         <div className="panel-heading">
           <Typography.Title level={4} style={{ margin: 0 }}>乌龙球</Typography.Title>
-          <Button icon={<Plus size={16} />} onClick={() => addEvent("own_goal")} disabled={loading || saving}>新增乌龙球</Button>
+          <Button icon={<Plus size={16} />} onClick={() => addEvent("own_goal")} disabled={saving}>新增乌龙球</Button>
         </div>
         <Typography.Paragraph type="secondary">仅计受益队比分。正式球员独立累计乌龙数，不计普通进球和助攻。</Typography.Paragraph>
         <RecordTable rowKey="key" className="event-table" size="middle" columns={columnsForEvents(true)}

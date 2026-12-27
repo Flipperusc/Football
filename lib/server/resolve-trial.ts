@@ -65,7 +65,7 @@ export async function resolveTrial(prisma: PrismaClient, input: unknown) {
         const currentCorrections = [...new Map([...storedCorrections, ...body.participantCorrections]
           .map((row) => [row.rawName.replace(/\s+/g, "").toLowerCase(), row])).values()];
         const corrections = participantCorrectionsSchema.parse(mergeParticipantCorrections(currentCorrections, rawNames, player.id));
-        await assertParticipantCorrections(tx, corrections, [], "INTERNAL");
+        await assertParticipantCorrections(tx, corrections);
         const trialPlayers = body.trialPlayers.filter((row) => row.id !== body.trialId);
         if (previous) {
           // Recover the committed identity without overwriting edits made after

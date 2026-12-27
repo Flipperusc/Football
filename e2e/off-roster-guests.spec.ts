@@ -55,9 +55,9 @@ test("UI records off-roster guests and promotes every trial role, recovering fro
     await login(page);
     const match = await createMatch(page.request, data);
     await page.goto(`/matchdays/internal?edit=${match.id}`);
-    await expect(page.getByText("正在修改已解析的比赛日", { exact: true })).toBeVisible();
+    await expect(page.getByText("正在编辑待解析的比赛", { exact: true })).toBeVisible();
     await page.getByLabel(/赛后文本/).fill(data.rawText);
-    await page.getByRole("button", { name: "保存修改并重新解析", exact: true }).click();
+    await page.getByRole("button", { name: "保存并解析", exact: true }).click();
     await page.waitForURL(`**/matchdays/${match.id}/confirm`);
     const prompt = page.getByRole("dialog", { name: "发现未加入正式名单的球员", exact: true });
     await expect(prompt).toBeVisible();
