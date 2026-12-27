@@ -4,6 +4,7 @@ import { buildSeasonHonors } from "@/lib/stats/season-honors";
 import { buildPlayerActivities } from "@/lib/stats/player-activity";
 import {
   calculateSeasonPlayerStats,
+  seasonTotals,
   rankGoalkeepers,
   rankPlayers
 } from "@/lib/stats/calculate";
@@ -12,24 +13,7 @@ import {
   filterAverageRankingCandidates,
   type RankingScope
 } from "@/lib/stats/ranking-eligibility";
-import type {
-  AwardInput,
-  GoalEventInput,
-  MatchDayInput,
-  PlayerInput,
-  PlayerPointInput,
-  PlayerSeasonStats,
-  TeamAssignmentInput
-} from "@/lib/stats/types";
-
-type AdjustmentMetric =
-  | "INTERNAL_GOALS"
-  | "INTERNAL_ASSISTS"
-  | "INTERNAL_APPEARANCES"
-  | "INTERNAL_SEASON_POINTS"
-  | "EXTERNAL_GOALS"
-  | "EXTERNAL_ASSISTS"
-  | "EXTERNAL_APPEARANCES";
+import type { PlayerPointInput, PlayerSeasonStats } from "@/lib/stats/types";
 
 type StatAdjustment = Pick<PlayerStatAdjustment, "playerId" | "metric" | "operation" | "value">;
 type StatPlayer = Pick<Player, "id" | "name" | "position" | "jerseyNumber" | "avatarUrl">;
@@ -42,42 +26,23 @@ const metricFieldMap = {
   EXTERNAL_GOALS: "externalGoals",
   EXTERNAL_ASSISTS: "externalAssists",
   EXTERNAL_APPEARANCES: "externalAppearances"
-} satisfies Record<AdjustmentMetric, keyof PlayerSeasonStats>;
+} as const satisfies Record<StatAdjustment["metric"], keyof PlayerSeasonStats>;
 
-function safeRate(numerator: number, denominator: number) {
-  if (denominator === 0) return 0;
-  return Number((numerator / denominator).toFixed(2));
-}
-
-function applyStatAdjustments(
-  playerStats: PlayerSeasonStats[],
-  adjustments: StatAdjustment[]
-) {
-  const rowsByPlayer = new Map(playerStats.map((row) => [row.playerId, { ...row }]));
-
-  for (const adjustment of adjustments) {
-    const row = rowsByPlayer.get(adjustment.playerId);
-    if (!row) continue;
-    const field = metricFieldMap[adjustment.metric];
-    const current = Number(row[field] ?? 0);
-    (row[field] as number) =
-      adjustment.operation === "SET" ? adjustment.value : current + adjustment.value;
+function applyStatAdjustments(playerStats: PlayerSeasonStats[], adjustments: StatAdjustment[]) {
+  if (!adjustments.length) return playerStats;
+  const rows = new Map(playerStats.map((row) => [row.playerId, row]));
+  const corrected = new Map<string, PlayerSeasonStats>();
+  for (const { playerId, metric, operation, value } of adjustments) {
+    const original = rows.get(playerId);
+    if (!original) continue;
+    const row = corrected.get(playerId) ?? { ...original };
+    const field = metricFieldMap[metric];
+    row[field] = operation === "SET" ? value : row[field] + value;
+    corrected.set(playerId, row);
   }
-
-  return Array.from(rowsByPlayer.values()).map((row) => {
-    const totalGoals = row.internalGoals + row.externalGoals;
-    const totalAssists = row.internalAssists + row.externalAssists;
-    const totalAppearances = row.internalAppearances + row.externalAppearances;
-
-    return {
-      ...row,
-      totalGoals,
-      totalAssists,
-      totalAppearances,
-      goalsPerAppearance: safeRate(totalGoals, totalAppearances),
-      assistsPerAppearance: safeRate(totalAssists, totalAppearances),
-      pointsPerInternalAppearance: safeRate(row.internalSeasonPoints, row.internalAppearances)
-    };
+  return playerStats.map((row) => {
+    const updated = corrected.get(row.playerId);
+    return updated ? { ...updated, ...seasonTotals(updated) } : row;
   });
 }
 
@@ -169,47 +134,10 @@ function assemblePlayerStats(
   statAdjustments: StatAdjustment[],
   scope: "all" | "honors"
 ) {
-  const typedPlayers: PlayerInput[] = players.map((player) => ({
-    id: player.id,
-    name: player.name,
-    position: player.position
-  }));
-  const profileByPlayerId = new Map(players.map((player) => [player.id, player]));
-  const typedMatchDays: MatchDayInput[] = matchDays.map((matchDay) => ({
-    id: matchDay.id,
-    seasonId: matchDay.seasonId,
-    type: matchDay.type
-  }));
-  const assignments: TeamAssignmentInput[] = matchDays.flatMap((matchDay) =>
-    matchDay.assignments.map((assignment) => ({
-      matchDayId: assignment.matchDayId,
-      teamColor: assignment.teamColor,
-      playerId: assignment.playerId,
-      pointsEligible: assignment.pointsEligible
-    }))
-  );
   // Keep both sets of assignments for public tie ordering. Only internal games
   // can contribute goals, assists, points or awards to the hall of fame.
   const scoringDays = scope === "honors" ? matchDays.filter((day) => day.type === "INTERNAL") : matchDays;
-  const goalEvents: GoalEventInput[] = scoringDays.flatMap((matchDay) =>
-    matchDay.goalEvents.map((event) => ({
-      matchDayId: event.matchDayId,
-      matchType: event.matchType,
-      teamColor: event.teamColor,
-      kind: event.kind,
-      scorerId: event.scorerId,
-      assistPlayerId: event.assistPlayerId,
-      count: event.count
-    }))
-  );
-  const awards: AwardInput[] = scoringDays.flatMap((matchDay) =>
-    matchDay.awards.map((award) => ({
-      matchDayId: award.matchDayId,
-      name: award.name,
-      playerId: award.playerId,
-      points: award.points
-    }))
-  );
+  const awards = scoringDays.flatMap((day) => day.awards);
   const bestDefenderPointsByPlayerMatchday = new Map<string, number>();
   for (const award of awards) {
     if (!award.playerId || !isBestDefenderAwardName(award.name) || award.points === 0) continue;
@@ -219,37 +147,36 @@ function assemblePlayerStats(
       (bestDefenderPointsByPlayerMatchday.get(key) ?? 0) + award.points
     );
   }
-  const playerPoints: PlayerPointInput[] = scoringDays.flatMap((matchDay) =>
-    matchDay.playerPoints.map((point) => {
+  const playerPoints: PlayerPointInput[] = scoringDays.flatMap((day) => day.playerPoints);
+  if (bestDefenderPointsByPlayerMatchday.size) {
+    for (const [index, point] of playerPoints.entries()) {
       const excludedPoints = Math.min(
         bestDefenderPointsByPlayerMatchday.get(`${point.matchDayId}:${point.playerId}`) ?? 0,
         Math.max(point.bonusPoints, 0)
       );
+      if (excludedPoints) {
+        playerPoints[index] = {
+          ...point,
+          bonusPoints: point.bonusPoints - excludedPoints,
+          totalPoints: point.totalPoints - excludedPoints
+        };
+      }
+    }
+  }
 
-      return {
-        matchDayId: point.matchDayId,
-        playerId: point.playerId,
-        basePoints: point.basePoints,
-        bonusPoints: point.bonusPoints - excludedPoints,
-        totalPoints: point.totalPoints - excludedPoints
-      };
-    })
-  );
-
-  return applyStatAdjustments(
-    calculateSeasonPlayerStats({
-      players: typedPlayers,
-      matchDays: typedMatchDays,
-      assignments,
-      goalEvents,
-      playerPoints,
-      awards
-    }),
-    statAdjustments
-  ).map((row) => ({
+  const stats = calculateSeasonPlayerStats({
+    players,
+    matchDays,
+    assignments: matchDays.flatMap((day) => day.assignments),
+    goalEvents: scoringDays.flatMap((day) => day.goalEvents),
+    playerPoints,
+    awards
+  });
+  // Aggregation and adjustments preserve the input roster order.
+  return applyStatAdjustments(stats, statAdjustments).map((row, index) => ({
     ...row,
-    avatarUrl: profileByPlayerId.get(row.playerId)?.avatarUrl ?? null,
-    jerseyNumber: profileByPlayerId.get(row.playerId)?.jerseyNumber ?? null
+    avatarUrl: players[index].avatarUrl ?? null,
+    jerseyNumber: players[index].jerseyNumber ?? null
   }));
 }
 
