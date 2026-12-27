@@ -242,6 +242,12 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
 .alias-list .ant-tag { white-space: normal; overflow-wrap: anywhere; }
 .rankings-panel { padding-top: 8px; }
 .rankings-panel .ant-tabs-tab { font-weight: 600; font-size: 15px; }
+.board-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.board-tools .ant-input-affix-wrapper { width: min(260px, 100%); }
+.board-tools .ant-segmented { margin-inline-start: auto; }
+.board-rule { margin: 0 0 12px; line-height: 1.6; }
+.board-player { display: inline-block; min-height: 24px; overflow-wrap: anywhere; }
+.board-player > span { color: #495f80; font-size: 13px; font-weight: 500; margin-inline-end: 6px; font-variant-numeric: tabular-nums; }
 
 /* Match entry and lineup review */
 .entry-info {
@@ -374,6 +380,12 @@ body:has(.admin-layout) .ant-modal .ant-modal-title { color: var(--navy); font-s
   .page-title .ant-select-single { height: 44px; }
   .page-title > .season-picker { flex: 1 0 100%; }
   .panel-heading .muted { font-size: 13px; }
+  .board-tools .ant-input-affix-wrapper { flex: 1 1 172px; }
+  .board-tools .ant-segmented { flex: 1 0 100%; }
+  .board-tools .ant-segmented-item { flex: 1; }
+  .board-tools .ant-segmented-item-label { line-height: 40px; }
+  .board-tools .muted, .board-rule { font-size: 13px; }
+  .board-player { padding-block: 6px; }
   .admin-content .ant-table .ant-table-cell { padding-inline: 12px; }
   .metric-grid { grid-auto-flow: row; grid-template-columns: 1fr 1fr; gap: 18px 0; }
   .metric-card:nth-child(odd) { border-left: none; }

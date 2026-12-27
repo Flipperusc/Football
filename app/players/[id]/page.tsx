@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -8,8 +8,8 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Alert, Button, Spin, Select, Space, Tag } from "antd";
 import { RecordTable } from "@/components/RecordTable";
 import type { ColumnsType } from "antd/es/table";
-import type { Player, PlayerStats, Season } from "@/lib/client-types";
-import { requestJson } from "@/lib/client-types";
+import type { Player, PlayerStats } from "@/lib/client-types";
+import { useAdminQuery, useAdminSeason } from "@/components/useAdminQuery";
 import { goalEventMarker, type StoredGoalAttribution } from "@/lib/match-events";
 import type { TeamColor } from "@/lib/stats/types";
 
@@ -25,7 +25,6 @@ type PlayerDetail = {
     goalEvents: (StoredGoalAttribution & {
       id: string;
       count: number;
-      rawText?: string;
       scorerId: string | null;
       assistPlayerId?: string | null;
       internalGame?: { sectionNo: number; teamA: TeamColor; teamB: TeamColor } | null;
@@ -38,47 +37,26 @@ type PlayerDetail = {
   }[];
 };
 
-export default function PlayerDetailPage() {
+function PlayerProfile() {
   const params = useParams<{ id: string }>();
-  const [seasons, setSeasons] = useState<Season[]>([]);
-  const [seasonId, setSeasonId] = useState<string>();
-  const [detail, setDetail] = useState<PlayerDetail>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const latestLoad = useRef(0);
-
-  async function load(nextSeasonId?: string) {
-    const requestId = ++latestLoad.current;
-    setLoading(true);
-    setError(undefined);
-    try {
-      const seasonRows = seasons.length ? seasons : await requestJson<Season[]>("/api/seasons");
-      if (requestId !== latestLoad.current) return;
-      if (!seasons.length) setSeasons(seasonRows);
-      const id =
-        nextSeasonId ??
-        seasonId ??
-        seasonRows.find((season) => season.status === "ACTIVE")?.id ??
-        seasonRows[0]?.id;
-      setSeasonId(id);
-      if (id) {
-        const result = await requestJson<PlayerDetail>(`/api/stats/season/${id}/player/${params.id}`);
-        if (requestId === latestLoad.current) setDetail(result);
-      } else {
-        const player = await requestJson<Player>(`/api/players/${params.id}`);
-        if (requestId === latestLoad.current) setDetail({ player, matchRecords: [] });
-      }
-    } catch (error) {
-      if (requestId === latestLoad.current) setError(error instanceof Error ? error.message : "无法获取球员资料");
-    } finally {
-      if (requestId === latestLoad.current) setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-    return () => { latestLoad.current += 1; };
-  }, [params.id]);
+  const [revision, setRevision] = useState(0);
+  const season = useAdminSeason(revision);
+  const { seasonId } = season;
+  const playerId = encodeURIComponent(params.id);
+  const profile = useAdminQuery<PlayerDetail>(seasonId
+    ? `/api/stats/season/${encodeURIComponent(seasonId)}/player/${playerId}?view=summary`
+    : null, revision);
+  const unseasoned = useAdminQuery<Player>(
+    !season.loading && !season.error && !seasonId ? `/api/players/${playerId}` : null, revision
+  );
+  const detail = profile.data;
+  const loading = season.loading || profile.loading || unseasoned.loading;
+  const error = season.error ?? profile.error ?? unseasoned.error;
+  const fromRankings = season.params.get("from") === "rankings";
+  const returnQuery = new URLSearchParams();
+  if (seasonId) returnQuery.set("seasonId", seasonId);
+  const board = season.params.get("board");
+  if (board) returnQuery.set("board", board);
 
   const columns: ColumnsType<PlayerDetail["matchRecords"][number]> = [
     { title: "日期", dataIndex: "date", render: (value: string) => value.slice(0, 10) },
@@ -128,10 +106,13 @@ export default function PlayerDetailPage() {
     }
   ];
 
-  const player = detail?.player;
+  const player = detail?.player ?? unseasoned.data;
+  const confirmed = detail?.matchRecords.filter((day) => day.parseStatus === "CONFIRMED").length ?? 0;
   return (
     <>
-      <Link href="/players" className="row-link player-back"><ArrowLeft size={16} />球员管理</Link>
+      <Link href={fromRankings ? `/rankings?${returnQuery}` : "/players"} className="row-link player-back">
+        <ArrowLeft size={16} />{fromRankings ? "返回赛季榜单" : "球员管理"}
+      </Link>
       <div className="page-title">
         <div className="profile-heading">
           {player && <PlayerAvatar player={player} large />}
@@ -151,12 +132,13 @@ export default function PlayerDetailPage() {
         <Select
           aria-label="赛季" className="season-picker" placeholder="暂无赛季"
           value={seasonId}
-          options={seasons.map((season) => ({ label: season.name, value: season.id }))}
-          onChange={(value) => void load(value)}
+          options={season.options}
+          loading={season.loading}
+          onChange={season.onChange}
         />
       </div>
       {error ? (
-        <Alert type="error" showIcon message={error} action={<Button onClick={() => void load()}>重试</Button>} />
+        <Alert type="error" showIcon message={error} action={<Button onClick={() => setRevision((n) => n + 1)}>重试</Button>} />
       ) : loading ? <Spin className="detail-loading" /> : (
         <>
           <div className="metric-grid">
@@ -183,7 +165,10 @@ export default function PlayerDetailPage() {
           </div>
 
           <div className="section-panel">
-            <div className="panel-heading"><h2>比赛记录</h2><span className="muted">本赛季共 {detail?.matchRecords.length ?? 0} 场</span></div>
+            <div className="panel-heading">
+              <h2>比赛记录</h2>
+              <span className="muted">本赛季关联 {detail?.matchRecords.length ?? 0} 场，已入库 {confirmed} 场</span>
+            </div>
             <RecordTable className="player-log"
               locale={{ emptyText: "本赛季暂无比赛记录" }}
               pagination={{ hideOnSinglePage: true }}
@@ -198,4 +183,8 @@ export default function PlayerDetailPage() {
       )}
     </>
   );
+}
+
+export default function PlayerDetailPage() {
+  return <Suspense fallback={<Spin className="detail-loading" />}><PlayerProfile /></Suspense>;
 }
