@@ -1,3 +1,4 @@
+import { MatchInputError } from "@/lib/server/match-input-error";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { parseResultSchema, type InternalParseResult, type ParseResult } from "@/lib/ai/schemas";
 import { unusedParticipantCorrections } from "@/lib/ai/participant-corrections";
@@ -100,7 +101,7 @@ function applyManualTeamRanks(
     ranks.some((rank) => rank < 1 || rank > expectedTeams.length) ||
     expectedTeams.some((team) => !rankByTeam.has(team))
   ) {
-    throw new Error(
+    throw new MatchInputError(
       format === "FOUR_TEAM"
         ? "人工排名必须完整包含红、绿、蓝、白四队，且第 1、2、3、4 名不能重复"
         : "人工排名必须完整包含红、蓝、白三队，且第 1、2、3 名不能重复"
@@ -110,7 +111,7 @@ function applyManualTeamRanks(
   return teamResults
     .map((result) => {
       const rank = rankByTeam.get(result.teamColor as InternalTeamColor);
-      if (!rank) throw new Error(`缺少 ${result.teamColor} 队的人工排名`);
+      if (!rank) throw new MatchInputError(`缺少 ${result.teamColor} 队的人工排名`);
       return {
         ...result,
         rank,
@@ -139,7 +140,7 @@ async function writeInternalGoals(
     if (!internalGameId) throw new Error(`未能保存第 ${game.sectionNo} 节，请重新确认`);
     for (const [eventIndex, event] of game.events.entries()) {
       const resolution = resolutions.get(`${gameIndex}:${eventIndex}`);
-      if (!resolution) throw new Error(`第 ${game.sectionNo} 节存在未确认的得分队伍`);
+      if (!resolution) throw new MatchInputError(`第 ${game.sectionNo} 节存在未确认的得分队伍`);
       event.team = resolution.teamColor.toLowerCase() as AiInternalTeam;
       event.needsTeamSelection = false;
       if (resolution.isException) confirmedBy ??= getAdminCredentials().username;
@@ -192,10 +193,10 @@ export function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput): Prom
 export function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput, mode: "full" | "minimal"): Promise<Receipt>;
 export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput, mode: "full" | "minimal" = "full") {
   const parsed = parseResultSchema.parse(input.parsedJson);
-  if (parsed.awards.some((award) => award.players.some((person) => person.trialPlayerId)) || parsed.bonusPoints.some((bonus) => bonus.player.trialPlayerId)) throw new Error("试训球员不参与正式个人奖项或额外积分");
+  if (parsed.awards.some((award) => award.players.some((person) => person.trialPlayerId)) || parsed.bonusPoints.some((bonus) => bonus.player.trialPlayerId)) throw new MatchInputError("试训球员不参与正式个人奖项或额外积分");
   const missingPlayers = collectMissingPlayers(parsed);
   if (missingPlayers.length > 0) {
-    throw new Error(`仍有未匹配球员，不能确认入库：${missingPlayers.join("、")}`);
+    throw new MatchInputError(`仍有未匹配球员，不能确认入库：${missingPlayers.join("、")}`);
   }
 
   const awards = buildAwardRows(parsed, input.matchDayId);
@@ -215,7 +216,7 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
   if (parsed.matchType === "internal") {
     const allowedTeams = new Set(getInternalTeams(format).map((team) => team.toLowerCase()));
     if (parsed.games.some((game) => !allowedTeams.has(game.teamA) || !allowedTeams.has(game.teamB))) {
-      throw new Error("小节对阵包含当前队内赛制不支持的颜色");
+      throw new MatchInputError("小节对阵包含当前队内赛制不支持的颜色");
     }
   }
   const calculatedTeamResults =
@@ -234,24 +235,24 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
       where: { id: input.matchDayId },
       include: { assignments: true, trialPlayers: true }
     });
-    if (!matchDay) throw new Error("比赛日不存在");
+    if (!matchDay) throw new MatchInputError("比赛日不存在");
     if (input.matchDayVersion && matchDay.updatedAt.getTime() !== Date.parse(input.matchDayVersion)) throw new MatchDayChanged();
-    if (matchDay.type.toLowerCase() !== parsed.matchType) throw new Error("比赛类型与确认内容不一致");
+    if (matchDay.type.toLowerCase() !== parsed.matchType) throw new MatchInputError("比赛类型与确认内容不一致");
     if (parsed.matchType === "internal" && normalizeInternalFormat(matchDay.internalFormat) !== parsed.format) {
-      throw new Error("队内赛制与确认内容不一致，请重新加载比赛");
+      throw new MatchInputError("队内赛制与确认内容不一致，请重新加载比赛");
     }
 
     const requestedAssignments = input.teamAssignments ?? (Array.isArray(matchDay.draftAssignments) ? teamAssignmentInputSchema.array().parse(matchDay.draftAssignments) : undefined);
     const requestedTrials = input.trialPlayers ?? (Array.isArray(matchDay.draftTrialPlayers) ? trialPlayersInputSchema.parse(matchDay.draftTrialPlayers) : undefined);
     const trialPlayers = requestedTrials === undefined ? matchDay.trialPlayers ?? [] : trialPlayersInputSchema.parse(requestedTrials);
-    if (parsed.matchType === "external" && trialPlayers.length) throw new Error("队外赛不支持试训身份");
+    if (parsed.matchType === "external" && trialPlayers.length) throw new MatchInputError("队外赛不支持试训身份");
     if (requestedTrials) await assertTrialPlayerScope(tx, input.matchDayId, trialPlayers);
     const events = parsed.matchType === "internal" ? parsed.games.flatMap((game) => game.events) : parsed.events;
     const formalIds = [...new Set(events.flatMap((event) => [event.scorer.playerId, event.assist?.playerId]).filter((id): id is string => Boolean(id)))];
     if (formalIds.length) {
       const existingPlayers = await tx.player.findMany({ where: { id: { in: formalIds } }, select: { id: true } });
       const existingIds = new Set(existingPlayers.map((player) => player.id));
-      if (formalIds.some((id) => !existingIds.has(id))) throw new Error("事件中的正式球员不存在，请重新加载后匹配球员");
+      if (formalIds.some((id) => !existingIds.has(id))) throw new MatchInputError("事件中的正式球员不存在，请重新加载后匹配球员");
     }
     const aliasesToSave = input.saveAliases ?? [];
     const aliasesByOwner = new Map<string, string[]>();
@@ -276,7 +277,7 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
     );
     const missingAliasOwner = aliasOwnerIds.find((playerId) => !aliasOwnerNameById.has(playerId));
     if (missingAliasOwner) {
-      throw new Error(`保存别名的球员不存在：${missingAliasOwner}`);
+      throw new MatchInputError(`保存别名的球员不存在：${missingAliasOwner}`);
     }
     if (aliasesToSave.length > 0) {
       await assertPlayerPayloadsAvailable(
@@ -297,12 +298,12 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
     if (parsed.matchType === "internal") {
       const allowedTeams = new Set<string>(getInternalTeams(format));
       if (activeAssignments.some((assignment) => !allowedTeams.has(assignment.teamColor))) {
-        throw new Error("分队名单包含当前队内赛制不支持的颜色");
+        throw new MatchInputError("分队名单包含当前队内赛制不支持的颜色");
       }
     }
 
     if (parsed.matchType === "internal" && !activeAssignments.length) {
-      throw new Error(
+      throw new MatchInputError(
         "队内赛缺少分队名单，无法分配排名积分。请先返回录入页填写各队球员。"
       );
     }
@@ -310,7 +311,7 @@ export async function confirmMatchDay(prisma: PrismaClient, input: ConfirmInput,
     const resolutionByKey = new Map<string, EventResolution>();
     if (parsed.matchType === "internal") {
       const inspection = inspectInternalEvents(parsed, activeAssignments, trialPlayers);
-      if (inspection.issues.length) throw new Error(inspection.issues.join("；"));
+      if (inspection.issues.length) throw new MatchInputError(inspection.issues.join("；"));
       const context = { matchDayId: input.matchDayId, updatedAt: matchDay.updatedAt, parsed, assignments: activeAssignments, trialPlayers };
       if (inspection.exceptions.length || trialPlayers.length || (requestedTrials && (matchDay.trialPlayers ?? []).length) || input.eventConfirmationToken) {
         const complete = inspection.exceptions.every((exception) => exception.team);

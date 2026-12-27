@@ -3,35 +3,39 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { DeepSeekError } from "@/lib/ai/deepseek-client";
 import { PlayerIdentityConflictError } from "@/lib/server/player-identities";
+import { MatchInputError } from "@/lib/server/match-input-error";
 
-function prismaMessage(error: unknown) {
+function failure(status: number, message: string) {
+  return NextResponse.json({ message }, { status });
+}
+
+function databaseFailure(error: unknown) {
+  // Driver messages can contain connection parameters, queries and file paths.
   if (error instanceof Prisma.PrismaClientInitializationError) {
-    if (error.message.includes("Authentication failed")) {
-      return "数据库认证失败：请检查 .env 里的 DATABASE_URL 用户名和密码。";
-    }
-    if (error.message.includes("Can't reach database server")) {
-      return "无法连接数据库：请确认 PostgreSQL 已启动，且 DATABASE_URL 的地址和端口正确。";
-    }
-    return `数据库初始化失败：${error.message}`;
+    return failure(503, "数据库暂时不可用，请稍后重试。如持续失败，请联系管理员检查连接配置。");
   }
-
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === "P1000") {
-      return "数据库认证失败：请检查 .env 里的 DATABASE_URL 用户名和密码。";
-    }
-    if (error.code === "P1001") {
-      return "无法连接数据库：请确认 PostgreSQL 已启动。";
-    }
-    if (error.code === "P1003") {
-      return "数据库不存在：请先创建 DATABASE_URL 指向的数据库并执行迁移。";
-    }
-    if (error.code === "P2021") {
-      return "数据库表不存在：请先执行 Prisma migration。";
-    }
-    return `数据库错误 ${error.code}：${error.message}`;
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return null;
+  switch (error.code) {
+    case "P2002":
+      return failure(409, "这条记录已存在，请检查是否重复提交");
+    case "P2003":
+      return failure(409, "关联记录不存在或仍在使用，请刷新后核对");
+    case "P2025":
+      return failure(404, "记录不存在或已被删除，请刷新后重试");
+    case "P2034":
+      return failure(409, "数据已被其他操作更新，请刷新后核对");
+    case "P2024":
+    case "P2028":
+      return failure(503, "数据库繁忙，请稍后核对保存结果再重试");
+    case "P1000":
+    case "P1001":
+    case "P1003":
+    case "P2021":
+    case "P2022":
+      return failure(503, "数据库尚未就绪，请联系管理员检查连接配置和迁移状态");
+    default:
+      return null;
   }
-
-  return null;
 }
 
 export function apiErrorResponse(error: unknown, fallback = "请求处理失败") {
@@ -66,15 +70,7 @@ export function apiErrorResponse(error: unknown, fallback = "请求处理失败"
     );
   }
 
-  const databaseMessage = prismaMessage(error);
-  if (databaseMessage) {
-    return NextResponse.json({ message: databaseMessage }, { status: 503 });
-  }
-
-  return NextResponse.json(
-    {
-      message: error instanceof Error ? error.message : fallback
-    },
-    { status: 500 }
-  );
+  if (error instanceof MatchInputError) return failure(422, error.message);
+  if (error instanceof SyntaxError) return failure(400, "请求内容格式不正确，请检查后重试");
+  return databaseFailure(error) ?? failure(500, fallback);
 }

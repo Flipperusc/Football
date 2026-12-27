@@ -1,3 +1,4 @@
+import { MatchInputError } from "@/lib/server/match-input-error";
 import type { Prisma } from "@prisma/client";
 
 function normalized(name: string) {
@@ -24,8 +25,8 @@ export async function assertParticipantCorrections(
     }
   }
   for (const { playerId, rawName } of corrections) {
-    if (!ids.has(playerId)) throw new Error(`身份纠正的正式球员不存在：${rawName}`);
+    if (!ids.has(playerId)) throw new MatchInputError(`身份纠正的正式球员不存在：${rawName}`);
     const owner = owners.get(normalized(rawName));
-    if (owner !== undefined && owner !== playerId) throw new Error(`身份纠正名字已属于其他正式球员：${rawName}`);
+    if (owner !== undefined && owner !== playerId) throw new MatchInputError(`身份纠正名字已属于其他正式球员：${rawName}`);
   }
 }
