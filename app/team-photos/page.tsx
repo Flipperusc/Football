@@ -6,6 +6,7 @@ import { Alert, App, Button, Input, InputNumber, Popconfirm, Space, Switch, Tag 
 import type { ColumnsType } from "antd/es/table";
 import { ImagePlus, Save, Trash2, Undo2 } from "lucide-react";
 import { AddTeamPhoto } from "@/components/AddTeamPhoto";
+import { TeamCoverSettings } from "@/components/TeamCoverSettings";
 import { RecordTable } from "@/components/RecordTable";
 import { useAdminQuery } from "@/components/useAdminQuery";
 import { ApiRequestError, getRequestErrorMessage, requestJson, type TeamPhoto } from "@/lib/client-types";
@@ -167,6 +168,7 @@ export default function TeamPhotosPage() {
       </div>
       {open && <AddTeamPhoto nextOrder={(photos.at(-1)?.sortOrder ?? 0) + 1} onCancel={() => setOpen(false)}
         onSaved={(photo) => { list.updateData((current) => mergePhotos(current, [photo])); setOpen(false); }} />}
+      <TeamCoverSettings photos={photos} disabled={busy || !list.data} refresh={retry} />
       {stale && <Alert type="warning" showIcon message="照片已被其他人修改，请核对更新或撤销本地修改。" />}
       {removed.map((id) => (
         <Alert key={id} type="warning" showIcon message="这张照片已被删除，未保存的文案仍可复制"

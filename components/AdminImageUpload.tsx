@@ -9,7 +9,7 @@ import { getRequestErrorMessage, requestJson } from "@/lib/client-types";
 import { getDisplayImageUrl, normalizeImageUrl } from "@/lib/image-url";
 
 type Props = {
-  kind: AdminImageKind;
+  kind: Exclude<AdminImageKind, "team-photo">;
   value?: string | null;
   onChange?: (url?: string) => void;
   disabled?: boolean;
@@ -19,8 +19,7 @@ type Props = {
 
 const styles = {
   "player-avatar": { prefix: "avatar", width: 64, height: 64, alt: "球员头像" },
-  "team-logo": { prefix: "team-logo", width: 80, height: 80, alt: "球队 Logo 预览" },
-  "team-photo": { prefix: "team-photo", width: 160, height: 112, alt: "球队风采预览" }
+  "team-logo": { prefix: "team-logo", width: 80, height: 80, alt: "球队 Logo 预览" }
 };
 
 export function AdminImageUpload({ kind, value, onChange, disabled, uploading, onUploading }: Props) {
@@ -86,7 +85,7 @@ export function AdminImageUpload({ kind, value, onChange, disabled, uploading, o
       </Upload.Dragger>
       {value && kind !== "team-logo" && (
         <Button size="small" disabled={disabled || uploading} onClick={() => onChange?.(undefined)}>
-          {kind === "player-avatar" ? "移除头像" : "移除图片"}
+          移除头像
         </Button>
       )}
     </div>

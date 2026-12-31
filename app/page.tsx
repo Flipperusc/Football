@@ -289,7 +289,10 @@ export default function PublicTeamPage() {
   }, [ready]);
 
   const { seasons, players, stats, activities, matches: matchDays, photos: teamPhotos } = overview ?? emptyOverview;
-  const cover = teamPhotos.find((photo) => photo.imageUrl && !failedCovers.includes(photo.imageUrl));
+  const selectedCover = overview?.settings.coverUrl;
+  const cover = selectedCover && !failedCovers.includes(selectedCover)
+    ? selectedCover
+    : teamPhotos.find((photo) => photo.imageUrl && !failedCovers.includes(photo.imageUrl))?.imageUrl;
   const teamLogoUrl = getDisplayImageUrl(overview?.settings.logoUrl, "logo");
   const currentSeason = seasons.find((season) => season.id === seasonId);
   const reportLinks = useMemo(
@@ -413,9 +416,9 @@ export default function PublicTeamPage() {
         <section className="club-banner" aria-label="球队数据中心">
           {cover ? (
             <picture style={{ display: "contents" }}>
-              <source media="(max-width: 640px)" srcSet={getDisplayImageUrl(cover.imageUrl, "gallery")} />
-              <img className="club-cover" fetchPriority="high" src={getDisplayImageUrl(cover.imageUrl, "cover")}
-                alt="" onError={() => setFailedCovers((prev) => [...prev, cover.imageUrl])} />
+              <source media="(max-width: 640px)" srcSet={getDisplayImageUrl(cover, "gallery")} />
+              <img className="club-cover" fetchPriority="high" src={getDisplayImageUrl(cover, "cover")}
+                alt="" onError={() => setFailedCovers((prev) => [...prev, cover])} />
             </picture>
           ) : <PitchMarkings />}
           <div className="club-intro">

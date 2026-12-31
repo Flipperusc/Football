@@ -309,15 +309,19 @@ model TeamPhoto {
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  coverFor  TeamSetting[]
 
   @@index([isActive, sortOrder, createdAt])
 }
 
 model TeamSetting {
-  id        String   @id
-  logoUrl   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String     @id
+  logoUrl      String?
+  coverUrl     String?
+  coverPhotoId String?
+  coverPhoto   TeamPhoto? @relation(fields: [coverPhotoId], references: [id], onDelete: SetNull)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 }
 
 model TrialPlayer {

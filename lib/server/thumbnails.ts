@@ -13,7 +13,7 @@ const pending = new Map<string, Promise<Buffer | null>>();
 async function generate(source: string, target: string, variant: ImageVariant) {
   const size = sizes[variant];
   const square = variant === "avatar" || variant === "portrait";
-  const image = sharp(source, { limitInputPixels: 64_000_000 });
+  const image = sharp(source, variant === "cover" || variant === "gallery" ? {} : { limitInputPixels: 64_000_000 });
   if (((await image.metadata()).pages ?? 1) > 1) return null;
   const bytes = await image.rotate()
     .resize(size, size, { fit: square ? "cover" : "inside", withoutEnlargement: true })

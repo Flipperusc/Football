@@ -1,4 +1,6 @@
-import { readFile } from "fs/promises";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { Readable } from "node:stream";
 import path from "path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -26,9 +28,12 @@ export async function GET(request: Request) {
 
   try {
     const thumbnail = variant.data ? await getThumbnail(filePath, variant.data) : null;
-    const file = thumbnail ?? await readFile(filePath);
-    return new NextResponse(new Uint8Array(file), {
+    const info = thumbnail ? null : await stat(filePath);
+    if (info && !info.isFile()) return notFound();
+    const body = thumbnail ? new Uint8Array(thumbnail) : Readable.toWeb(createReadStream(filePath)) as ReadableStream;
+    return new NextResponse(body, {
       headers: {
+        "Content-Length": String(thumbnail?.length ?? info?.size),
         "Content-Type": thumbnail ? "image/webp" : contentType,
         "Cache-Control": variant.data && !thumbnail ? "public, max-age=300" : "public, max-age=31536000, immutable"
       }

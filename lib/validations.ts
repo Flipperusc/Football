@@ -118,9 +118,14 @@ export const teamPhotoBatchSchema = z.object({
   }).strict()).min(1).refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length)
 });
 
-export const teamSettingUpdateSchema = z.object({
-  logoUrl: storedImageUrlSchema.nullable()
-});
+// A logo edit must not reset the cover, and vice versa. Two nulls restore automatic selection.
+export const teamSettingUpdateSchema = z.union([
+  z.object({ logoUrl: storedImageUrlSchema.nullable() }).strict(),
+  z.object({
+    coverPhotoId: z.string().trim().min(1).max(128).nullable(),
+    coverUrl: z.string().regex(/^\/uploads\/team-photos\/[\w-]+\.(?:jpg|png|webp|gif)$/).max(255).nullable()
+  }).strict().refine(({ coverPhotoId, coverUrl }) => !(coverPhotoId && coverUrl))
+]);
 
 const seasonDate = z.union([
   z.string().date(), z.string().datetime({ offset: true }), z.number(), z.date()

@@ -63,6 +63,20 @@ describe("public overview", () => {
     expect(db.playerStatAdjustment.findMany).not.toHaveBeenCalled();
   });
 
+  it("resolves a cover without reordering the gallery or revealing a hidden photo", async () => {
+    const photos = [{ id: "first", imageUrl: "/a.jpg" }, { id: "second", imageUrl: "/b.jpg" }];
+    db.teamPhoto.findMany.mockResolvedValue(photos);
+    db.teamSetting.findUnique.mockResolvedValue({ logoUrl: "/logo.jpg", coverPhotoId: "second" });
+    const overview = async () => (await GET(request())).json();
+    expect(await overview()).toMatchObject({ photos, settings: { logoUrl: "/logo.jpg", coverUrl: "/b.jpg" } });
+    expect(db.teamPhoto.findMany.mock.calls[0][0].where).toEqual({ isActive: true });
+    db.teamSetting.findUnique.mockResolvedValue({ coverPhotoId: "hidden" });
+    expect((await overview()).settings).toEqual({ logoUrl: null, coverUrl: null });
+    db.teamPhoto.findMany.mockResolvedValue([]);
+    db.teamSetting.findUnique.mockResolvedValue({ coverUrl: "/separate.jpg" });
+    expect(await overview()).toMatchObject({ photos: [], settings: { coverUrl: "/separate.jpg" } });
+  });
+
   it("rejects oversized IDs and gives visitors a retry message without server details", async () => {
     expect((await GET(new Request(request().url + "?seasonId=" + "s".repeat(129)))).status).toBe(400);
     expect(db.season.findMany).not.toHaveBeenCalled();

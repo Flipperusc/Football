@@ -104,6 +104,8 @@ Prisma schema 位于 `prisma/schema.prisma`，完整迁移历史位于 `prisma/m
 | 人工校正统计 | 在球员行点「手动加减」，选择赛季和指标。核对当前值、调整后数值及历史记录，填原因再保存。若其他管理员先改了数值，输入会保留，核对新预览后再提交。 |
 | 查询历史榜单 | 先选赛季和榜单，再按姓名或号码查人。筛选保留原名次。手机和平板上的「总数据」和「门将榜」可点球员行末的箭头展开其他指标。场均进球按总出勤、队内场均积分按队内出勤判断资格，均须至少 3 场且指标为正。从榜单进入球员详情会保留赛季。 |
 | 维护赛季 | 在「赛季管理」可按名称或状态筛选，通过场次查看该赛季的比赛。赛季完结选「标记为已结束」。删除赛季会一并删除比赛日和人工调整，请核对数量。 |
+| 上传球队照片 | 在「球队风采」点「新增照片」。选择 JPG、PNG、WEBP 或 GIF 后可以预览、选择比例、缩放、拖动调整构图。点「保存照片」才上传，大图自动分片，不设单张文件的 MB 上限。恢复原图可保留原始文件和动画，裁剪后仅上传裁剪出的静态图片。 |
+| 设置首页封面 | 在「球队风采」的「首页封面」中，从展示中的照片选一张，或单独上传并预览电脑和手机上的效果。单独上传的封面不会进入相册。选择「恢复自动」后使用首张可展示的照片。指定的相册照片被隐藏、删除或加载失败时，首页自动回退。 |
 | 更新球队照片 | 修改文案、排序或前台展示状态后，可单张保存、撤销或「保存全部」。批量保存中任一照片发生冲突，整批都不会写入。先核对最新内容，再决定要保留的修改。离开页面前保存仍需要的草稿。 |
 
 ## 队员如何使用前台
@@ -189,6 +191,7 @@ Prisma schema 位于 `prisma/schema.prisma`，完整迁移历史位于 `prisma/m
 | 统计与榜单 | `GET /api/stats/season/:seasonId` 及其子路径 `/players`、`/player/:playerId`、`/rankings` 查询赛季统计。控制台射手榜使用 `/players?view=leaders` 读取前 8 人，完整榜单页按赛季读取一次 `/players`，球员详情使用 `/player/:playerId?view=summary`。 |
 | 人工调整 | `GET /api/players/:id/stat-adjustments?seasonId=...&view=preview` 获取单人当前统计及调整历史。向同一路径 `POST` 时把预览中的原值作为 `expectedValue` 传入，在事务中重新核对。 |
 | 球队照片 | `PATCH /api/team-photos` 接收 `updates` 数组，每项包含 `id`、`version`、`caption`、`sortOrder` 和 `isActive`，全部通过才提交。 |
+| 首页封面 | `PATCH /api/team-settings` 同时发送 `coverPhotoId` 和 `coverUrl`，分别对应相册照片 ID 与独立上传的地址。未选的一项传 `null`，两项都传 `null` 恢复自动选择。队徽仍单独更新 `logoUrl`。 |
 
 更新球员或赛季时，`version` 使用读取时的 `updatedAt`。更新、解析和确认比赛使用 `matchDayVersion`。删除操作把版本放到查询参数中，删除赛季还要传入确认过的 `matches` 和 `adjustments` 数量。发生版本冲突后应核对最新数据，避免自动覆盖其他人的编辑。
 
@@ -233,6 +236,7 @@ pnpm test:e2e
 - 建议设置 `DEEPSEEK_ATTEMPT_TIMEOUT_MS="45000"` 和 `DEEPSEEK_MAX_TOKENS="4096"`。
 - nginx 反向代理应设置 `proxy_connect_timeout 10s`、`proxy_send_timeout 120s`、`proxy_read_timeout 120s`，确保应用约 90 秒内的重试或中文错误先返回。
 - 数据库迁移通过 `corepack pnpm prisma migrate deploy` 执行。
+- 独立封面需要应用 `20261231000000_team_cover` 迁移，重新生成 Prisma Client、构建并重启。迁移后默认沿用第一张展示中的照片。
 - 名单外代打与试训转正功能需要应用 `20261025000000_off_roster_guests` 迁移，再生成 Prisma Client、构建并重启。迁移增加角色代打标记及身份处理去重记录，不重写旧比赛统计。
 - 本次上线须应用全部待执行迁移，包括 `20261019000000_match_event_exceptions`、`20261021000000_trial_players_points` 和 `20261021010000_retire_points_eligibility`，再生成 Prisma Client、构建并重启应用。最后一项迁移恢复曾被取消的正式球员积分，按最后正式确认的加分和已保存奖项计算，不使用编辑草稿。历史进球性质保持不变。
 - 四队录入需要应用 `20261205000000_four_team_internal` 迁移。该迁移只新增 `GREEN` 枚举值、`InternalFormat` 类型和 `MatchDay.internalFormat` 字段，历史比赛默认保持三队。

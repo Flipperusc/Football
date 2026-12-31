@@ -101,6 +101,8 @@ export type TeamPhoto = {
 
 export type TeamSetting = {
   logoUrl?: string | null;
+  coverUrl?: string | null;
+  coverPhotoId?: string | null;
 };
 
 export const AI_AVAILABILITY_EVENT = "football:ai-availability";

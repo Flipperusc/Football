@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { adminImages, imageInputError, imageTypes, type AdminImageKind } from "@/lib/admin-images";
 import { adminRequiredResponse, hasAdminSession } from "./admin-session";
+import { receiveTeamPhotoPart } from "./team-photo-parts";
 import { getThumbnail } from "./thumbnails";
 import { ensureUploadFolder } from "./upload-storage";
 
@@ -21,22 +22,35 @@ export async function uploadAdminImage(request: Request, kind: AdminImageKind) {
   const error = imageInputError(kind, file);
   if (error) return invalid(error);
 
-  const bytes = Buffer.from(await file.arrayBuffer());
   const type = imageTypes[file.type as keyof typeof imageTypes];
-  // Verify the bytes before writing. Keep GIFs and originals intact for the gallery.
-  const image = await sharp(bytes, { limitInputPixels: 64_000_000 }).metadata().catch(() => null);
-  if (!image || image.format !== type.format || !image.width || !image.height) {
-    return invalid("图片无法读取或与文件格式不符，请重新选择");
-  }
-
+  let staged: string | undefined;
   try {
+    if (kind === "team-photo" && form?.has("offset")) {
+      const result = await receiveTeamPhotoPart(form, file, type.extension);
+      if (typeof result !== "string") return result;
+      staged = result;
+    }
+    // Validate assembled images directly on disk. Keep the decoder's pixel safety guard.
+    const input = staged ?? Buffer.from(await file.arrayBuffer());
+    const options = kind === "team-photo" ? {} : { limitInputPixels: 64_000_000 };
+    const image = await sharp(input, options).metadata().catch(() => null);
+    if (!image || image.format !== type.format || !image.width || !image.height) {
+      return invalid("图片无法读取或与文件格式不符，请重新选择");
+    }
     const dir = await ensureUploadFolder(spec.folder);
     const name = `${Date.now()}-${randomUUID()}${type.extension}`;
     const source = path.join(dir, name);
-    await writeFile(source, bytes, { flag: "wx" });
+    if (typeof input === "string") {
+      await rename(input, source);
+      staged = undefined;
+    } else {
+      await writeFile(source, input, { flag: "wx" });
+    }
     await Promise.allSettled(spec.variants.map((variant) => getThumbnail(source, variant)));
     return NextResponse.json({ url: `/uploads/${spec.folder}/${name}` }, { status: 201 });
   } catch {
     return NextResponse.json({ message: "图片上传失败，请稍后重试" }, { status: 500 });
+  } finally {
+    if (staged) await unlink(staged).catch(() => {});
   }
 }

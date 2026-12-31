@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       }),
       prisma.teamPhoto.findMany({
         where: { isActive: true },
-        orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }]
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }, { id: "asc" }]
       }),
       prisma.teamSetting.findUnique({ where: { id: "default" } })
     ]);
@@ -74,7 +74,10 @@ export async function GET(request: Request) {
       selectedSeasonId: selectedSeason?.id,
       players,
       photos,
-      settings: settings ?? { logoUrl: null },
+      settings: {
+        logoUrl: settings?.logoUrl ?? null,
+        coverUrl: settings?.coverUrl ?? photos.find((photo) => photo.id === settings?.coverPhotoId)?.imageUrl ?? null
+      },
       stats: seasonData?.playerStats ?? [],
       activities: seasonData?.activities ?? [],
       matches
